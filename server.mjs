@@ -34,6 +34,22 @@ import { getChannelsStatus, startTelegramBridge, stopTelegramBridge } from "./li
 import { chatWithOpenAICompat, getConfiguredProviders } from "./lib/providers.mjs";
 import { loadSkills } from "./lib/skills.mjs";
 import { buildDailyWrapUp, getMarketTicker, getNetStatus, runSafeJs } from "./lib/v2.mjs";
+import {
+  checkForUpdates,
+  decryptBackup,
+  encryptBackup,
+  fetchTechFeeds,
+  generateFlashcards,
+  generateSkillFile,
+  generateSvgDiagram,
+  generateTripPlan,
+  getGithubRepoInfo,
+  getUsageSummary,
+  runDualDebate,
+  runSafeShellPreview,
+  simulateActionPreview,
+  trackUsage,
+} from "./lib/v3.mjs";
 
 let SKILLS = [];
 loadSkills().then((s) => { SKILLS = s; }).catch(() => {});
@@ -115,6 +131,9 @@ async function publicState(store) {
     journal: store.journal.slice(0, 20),
     docs: listLocalDocs(),
     skills: SKILLS.map((s) => ({ name: s.name, description: s.description, file: s.file })),
+    customPersonas: store.customPersonas || [],
+    usage: getUsageSummary(store),
+    pendingPreview: simulateActionPreview(store.pendingAction),
     providers: getConfiguredProviders(),
     threads: (store.threads || [{ id: "main", title: "General", history: store.history }]).map((t) => ({ id: t.id, title: t.title, count: (t.history || []).length })),
     activeThreadId: store.activeThreadId || "main",
@@ -215,6 +234,7 @@ function recordTurn(store, userText, replyText, meta, toolsUsed = []) {
   store.history.push({ id: uid(), role: "assistant", text: replyText, time: new Date().toISOString(), meta, tools: toolsUsed });
   if (store.history.length > 240) store.history = store.history.slice(-240);
   syncActiveThread(store);
+  trackUsage(store, meta, String(userText || "").length, String(replyText || "").length);
   saveStore(store);
 }
 
@@ -317,7 +337,82 @@ const server = http.createServer(async (req, res) => {
 
     // --- Health, Metrics, Terminal & Shutdown ---
     if (pathname === "/api/health" && req.method === "GET") {
-      return sendJson(res, 200, { ok: true, name: "GROOT", version: "2.0.0", features: 35 });
+      return sendJson(res, 200, { ok: true, name: "GROOT", version: "3.0.0", features: 45 });
+    }
+    // --- GROOT v3.0 Studio Endpoints ---
+    if (pathname === "/api/debate" && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, await runDualDebate(body.topic, loadStore()));
+    }
+    if (pathname === "/api/skills/generate" && req.method === "POST") {
+      const body = await readBody(req);
+      const resSkill = await generateSkillFile(body.description, loadStore());
+      SKILLS = await loadSkills();
+      return sendJson(res, 200, { ok: true, ...resSkill, totalSkills: SKILLS.length });
+    }
+    if (pathname === "/api/backup/encrypted" && req.method === "POST") {
+      const body = await readBody(req);
+      const enc = encryptBackup(loadStore(), body.password);
+      return sendJson(res, 200, enc);
+    }
+    if (pathname === "/api/backup/restore" && req.method === "POST") {
+      const body = await readBody(req);
+      const restored = decryptBackup(body.bundle, body.password);
+      saveStore({ ...loadStore(), ...restored });
+      return sendJson(res, 200, { ok: true, state: await publicState(loadStore()) });
+    }
+    if (pathname === "/api/update-check" && req.method === "GET") {
+      return sendJson(res, 200, await checkForUpdates());
+    }
+    if (pathname === "/api/github/status" && req.method === "GET") {
+      const repo = url.searchParams.get("repo") || "Alok1300/GROOT";
+      return sendJson(res, 200, await getGithubRepoInfo(repo));
+    }
+    if (pathname === "/api/feeds" && req.method === "GET") {
+      const topic = url.searchParams.get("topic") || "artificial intelligence";
+      return sendJson(res, 200, { items: await fetchTechFeeds(topic) });
+    }
+    if (pathname === "/api/flashcards" && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, { cards: await generateFlashcards(body.topic, loadStore()) });
+    }
+    if (pathname === "/api/trip-plan" && req.method === "POST") {
+      const body = await readBody(req);
+      const out = await generateTripPlan(body.destination, body.days, body.budget, loadStore());
+      return sendJson(res, 200, { ...out, state: await publicState(loadStore()) });
+    }
+    if (pathname === "/api/diagram" && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, { svg: await generateSvgDiagram(body.topic, loadStore()) });
+    }
+    if (pathname === "/api/shell" && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, await runSafeShellPreview(body.cmd));
+    }
+    if (pathname === "/api/personas" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      store.customPersonas = store.customPersonas || [];
+      if (body.action === "add" && body.name && body.prompt) {
+        store.customPersonas.push({ id: uid(), name: String(body.name).slice(0, 30), prompt: String(body.prompt).slice(0, 400) });
+      } else if (body.action === "delete" && body.id) {
+        store.customPersonas = store.customPersonas.filter((p) => p.id !== body.id);
+      }
+      saveStore(store);
+      return sendJson(res, 200, { ok: true, state: await publicState(store) });
+    }
+    if (pathname === "/api/clipboard/action" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      const map = {
+        explain: "Explain this clearly in simple terms:",
+        summarize: "Summarize this in 3 concise bullets:",
+        translate: "Translate this to natural Hindi/Hinglish:",
+        fix: "Fix grammar and polish tone:",
+      };
+      const prompt = `${map[body.action] || "Analyze this:"}\n\n${body.text || ""}`;
+      const out = await quickGenerate(prompt, store);
+      return sendJson(res, 200, { result: out.text });
     }
     if (pathname === "/api/run-js" && req.method === "POST") {
       const body = await readBody(req);
@@ -697,7 +792,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === "/api/settings" && req.method === "POST") {
       const body = await readBody(req);
       const store = loadStore();
-      const allowed = ["userName", "city", "provider", "model", "ollamaModel", "offlineMode", "theme", "language", "persona", "voiceEnabled", "voiceName", "voiceProfile", "chimePack", "ttsProvider", "wakeWordEnabled", "proactiveAlerts", "clipboardWatch"];
+      const allowed = ["userName", "city", "provider", "model", "ollamaModel", "offlineMode", "theme", "language", "persona", "wakePhrase", "voiceEnabled", "voiceName", "voiceProfile", "chimePack", "ttsProvider", "wakeWordEnabled", "proactiveAlerts", "healthReminders", "clipboardWatch"];
       for (const k of allowed) {
         if (k in body) store.settings[k] = body[k];
       }
@@ -728,7 +823,7 @@ const server = http.createServer(async (req, res) => {
 server.on("close", () => stopTelegramBridge());
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  GROOT v2.0 Personal AI Assistant is online`);
+  console.log(`\n  GROOT v3.0 Personal AI Assistant is online`);
   console.log(`  Open HUD:  http://${HOST}:${PORT}`);
   console.log(`  Cloud AI:  ${getApiKey() ? "Gemini key configured" : "Not set (use Setup Wizard or Ollama offline)"}`);
   console.log(`  Privacy:   Bound to ${HOST} only\n`);
