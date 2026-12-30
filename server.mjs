@@ -697,7 +697,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === "/api/settings" && req.method === "POST") {
       const body = await readBody(req);
       const store = loadStore();
-      const allowed = ["userName", "city", "provider", "model", "ollamaModel", "offlineMode", "theme", "language", "persona", "voiceEnabled", "voiceProfile", "chimePack", "ttsProvider", "wakeWordEnabled", "proactiveAlerts", "clipboardWatch"];
+      const allowed = ["userName", "city", "provider", "model", "ollamaModel", "offlineMode", "theme", "language", "persona", "voiceEnabled", "voiceName", "voiceProfile", "chimePack", "ttsProvider", "wakeWordEnabled", "proactiveAlerts", "clipboardWatch"];
       for (const k of allowed) {
         if (k in body) store.settings[k] = body[k];
       }

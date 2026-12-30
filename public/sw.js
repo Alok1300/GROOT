@@ -1,5 +1,5 @@
 // Network-first Service Worker for GROOT v2.0
-const CACHE = "groot-shell-v4";
+const CACHE = "groot-shell-v5";
 const ASSETS = ["/", "/index.html", "/styles.css", "/app.js", "/manifest.json", "/groot-holo.jpg", "/groot.ico"];
 
 self.addEventListener("install", (e) => {

@@ -160,9 +160,48 @@ function cleanSpeechText(text) {
     .trim()
     .slice(0, 600);
 }
+const GEMINI_VOICES = [
+  { name: "Kore", label: "Kore — Calm & Clear" },
+  { name: "Aoede", label: "Aoede — Warm & Smooth" },
+  { name: "Charon", label: "Charon — Deep & Rich" },
+  { name: "Fenrir", label: "Fenrir — Bold & Cyber" },
+  { name: "Puck", label: "Puck — Friendly & Upbeat" },
+  { name: "Leda", label: "Leda — Soft & Natural" },
+  { name: "Orus", label: "Orus — Confident & Firm" },
+  { name: "Zephyr", label: "Zephyr — Bright & Crisp" },
+];
+
+function populateVoiceSelect() {
+  const sel = $("setVoiceName");
+  if (!sel) return;
+  const provider = $("setTts")?.value || state.settings.ttsProvider || "browser";
+  const current = state.settings.voiceName || "";
+  if (provider === "gemini") {
+    sel.innerHTML = GEMINI_VOICES.map((v) => `<option value="${v.name}" ${v.name === current ? "selected" : ""}>${v.label}</option>`).join("");
+    return;
+  }
+  const voices = (window.speechSynthesis?.getVoices?.() || []).slice().sort((a, b) => {
+    const aNat = /natural|neural|online/i.test(a.name) ? 0 : 1;
+    const bNat = /natural|neural|online/i.test(b.name) ? 0 : 1;
+    return aNat - bNat || a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name);
+  });
+  const opts = [`<option value="">Auto (Best Natural Voice)</option>`];
+  for (const v of voices) {
+    opts.push(`<option value="${escapeHtml(v.name)}" ${v.name === current ? "selected" : ""}>${escapeHtml(v.name)} (${escapeHtml(v.lang)})</option>`);
+  }
+  sel.innerHTML = opts.join("");
+}
+if ("speechSynthesis" in window) {
+  window.speechSynthesis.onvoiceschanged = populateVoiceSelect;
+}
+
 function pickBestNeuralVoice() {
   const voices = window.speechSynthesis?.getVoices?.() || [];
   if (!voices.length) return null;
+  if (state.settings.voiceName) {
+    const exact = voices.find((v) => v.name === state.settings.voiceName);
+    if (exact) return exact;
+  }
   const lang = state.settings.language === "hinglish" ? "en-IN" : (state.settings.language || "en-IN");
   const preferred = [
     /aria online.*natural/i, /neerja online.*natural/i, /jenny online.*natural/i,
@@ -199,9 +238,12 @@ async function speak(text) {
   if (state.settings.ttsProvider === "gemini" && !state.settings.offlineMode && state.keyConfigured) {
     try {
       const voiceMap = { calm: "Kore", warm: "Aoede", deep: "Charon", cyber: "Fenrir" };
+      const chosenVoice = GEMINI_VOICES.some((v) => v.name === state.settings.voiceName)
+        ? state.settings.voiceName
+        : (voiceMap[state.settings.voiceProfile] || "Kore");
       const r = await fetch("/api/tts", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: clean, voiceName: voiceMap[state.settings.voiceProfile] || "Kore" }),
+        body: JSON.stringify({ text: clean, voiceName: chosenVoice }),
       });
       if (r.ok) {
         const audio = await r.json();
@@ -347,6 +389,7 @@ function renderDrawer() {
   $("setVoiceProfile").value = state.settings.voiceProfile || "calm";
   $("setChime").value = state.settings.chimePack || "cyber";
   $("setTts").value = state.settings.ttsProvider || "browser";
+  populateVoiceSelect();
   $("chkProactive").checked = Boolean(state.settings.proactiveAlerts);
   $("chkClipboard").checked = Boolean(state.settings.clipboardWatch);
   $("chkAutostart").checked = Boolean(state.autoStart?.enabled);
@@ -583,11 +626,23 @@ $("wizSave").addEventListener("click", async () => {
 });
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => { document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active")); document.querySelectorAll(".tab-pane").forEach((x) => x.classList.remove("active")); t.classList.add("active"); $(`tab-${t.dataset.tab}`).classList.add("active"); }));
 document.querySelectorAll("[data-set-theme]").forEach((b) => b.addEventListener("click", () => saveSettings({ theme: b.dataset.setTheme })));
+$("setTts").addEventListener("change", populateVoiceSelect);
+$("testVoiceBtn").addEventListener("click", async () => {
+  await saveSettings({
+    ttsProvider: $("setTts").value,
+    voiceName: $("setVoiceName").value,
+    voiceProfile: $("setVoiceProfile").value,
+    voiceEnabled: true,
+  });
+  speak(`Hello ${state.settings.userName || "Boss"}, I am Groot. This is how my new voice sounds.`);
+});
+
 $("saveSettingsBtn").addEventListener("click", async () => {
   await saveSettings({
     userName: $("setUserName").value.trim() || "Boss", city: $("setCity").value.trim() || "Delhi",
     provider: $("setProvider").value, model: $("setModel").value, ollamaModel: $("setOllamaModel").value,
     language: $("setLang").value, persona: $("setPersona").value, voiceProfile: $("setVoiceProfile").value,
+    voiceName: $("setVoiceName").value,
     chimePack: $("setChime").value, ttsProvider: $("setTts").value,
     proactiveAlerts: $("chkProactive").checked, clipboardWatch: $("chkClipboard").checked,
   });
