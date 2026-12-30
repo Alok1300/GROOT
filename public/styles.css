@@ -22,7 +22,7 @@ body[data-theme="ice"]    { --accent: #60a5fa; --accent-rgb: 96, 165, 250; --acc
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(var(--accent-rgb), 0.35); border-radius: 99px; }
-html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+html, body { color-scheme: dark; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
 
 .bg-grid {
   position: fixed; inset: 0; pointer-events: none; z-index: 0;
@@ -295,6 +295,8 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 .mini-btn:hover { color: var(--accent); border-color: var(--accent); }
 .inline-form { display: flex; gap: 6px; }
 .inline-form input, .inline-form select, .field input, .field select, textarea.box-input { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: var(--text); padding: 7px 9px; border-radius: 8px; font-size: 0.8rem; width: 100%; font-family: inherit; }
+select, select option, select optgroup { background-color: #0b1426 !important; color: #eaf4ff !important; }
+select option:checked, select option:hover { background-color: #163252 !important; color: #ffffff !important; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 0.74rem; color: var(--muted); }
 .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; }
