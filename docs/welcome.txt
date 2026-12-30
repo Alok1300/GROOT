@@ -1,0 +1,9 @@
+Welcome to GROOT Local Docs (RAG Memory)!
+Drop any .txt, .md, .json, or .csv notes in this folder.
+You can ask GROOT questions about them anytime — even 100% offline!
+
+Example facts:
+- Project Name: GROOT Personal AI Assistant
+- Architecture: Zero-dependency Node.js backend + Responsive PWA HUD
+- Cloud AI: Google Gemini (bring your own key in Settings or .env)
+- Offline AI: Local Ollama (llama3.2:3b)

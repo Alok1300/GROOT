@@ -1,0 +1,13 @@
+{
+  "name": "GROOT — AI Command Center",
+  "short_name": "GROOT",
+  "description": "Sci-fi holographic personal AI assistant — cloud Gemini + local Ollama offline.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#04070f",
+  "theme_color": "#06b6d4",
+  "icons": [
+    { "src": "/groot-holo.jpg", "sizes": "512x512", "type": "image/jpeg" },
+    { "src": "/groot.ico", "sizes": "128x128", "type": "image/x-icon" }
+  ]
+}

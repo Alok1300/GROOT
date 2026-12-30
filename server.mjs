@@ -1,0 +1,648 @@
+// GROOT v1.0 Personal AI Assistant Server — Zero-dependency, Local-First, Publishable BYOK (Bring Your Own Key)
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
+
+const execFileAsync = promisify(execFile);
+import { loadStore, saveStore, todayKey, uid, updateEnvFile } from "./lib/storage.mjs";
+import { isClearNo, isClearYes, redact } from "./lib/safety.mjs";
+import { analyzeImageWithGemini, chatWithGroot, getApiKey, quickGenerate, synthesizeSpeechWithGemini } from "./lib/gemini.mjs";
+import { chatWithOllama, getOllamaStatus } from "./lib/ollama.mjs";
+import { executePendingAction, runRoutineByName, runTool, tryInstantCommand } from "./lib/tools.mjs";
+import {
+  captureClipboardSnapshot,
+  captureScreenshotBase64,
+  consolidateMemoriesSimple,
+  expensesToCsv,
+  getAutoStartStatus,
+  getBatteryInfo,
+  getProactiveAlerts,
+  getStartupApps,
+  getTopProcesses,
+  inspectActiveWindowButtons,
+  listLocalDocs,
+  sampleActiveApp,
+  searchLocalDocs,
+  setAutoStart,
+  toggleHabitToday,
+} from "./lib/features.mjs";
+import { getChannelsStatus, startTelegramBridge, stopTelegramBridge } from "./lib/channels.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+process.chdir(__dirname);
+
+function loadEnvFile() {
+  const envPath = path.join(__dirname, ".env");
+  if (!fs.existsSync(envPath)) return;
+  for (const raw of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#") || !line.includes("=")) continue;
+    const idx = line.indexOf("=");
+    const key = line.slice(0, idx).trim();
+    let val = line.slice(idx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
+    if (!process.env[key]) process.env[key] = val;
+  }
+}
+loadEnvFile();
+
+const HOST = process.env.GROOT_HOST || "127.0.0.1";
+const PORT = Number(process.env.GROOT_PORT || 8765);
+const PUBLIC_DIR = path.join(__dirname, "public");
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".ico": "image/x-icon",
+};
+
+function sendJson(res, status, data) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(data));
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 15_000_000) throw new Error("Payload too large");
+    chunks.push(chunk);
+  }
+  const text = Buffer.concat(chunks).toString("utf8");
+  return text ? JSON.parse(text) : {};
+}
+
+function isAuthorized(req) {
+  const pin = (process.env.GROOT_ACCESS_PIN || "").trim();
+  if (!pin) return true;
+  const headerPin = req.headers["x-groot-pin"];
+  return headerPin === pin;
+}
+
+async function publicState(store) {
+  const ollama = await getOllamaStatus();
+  const battery = await getBatteryInfo();
+  const autoStart = getAutoStartStatus();
+  const channels = getChannelsStatus();
+  return {
+    memories: store.memories,
+    reminders: store.reminders,
+    timers: store.timers,
+    routines: store.routines,
+    habits: store.habits,
+    expenses: store.expenses,
+    notes: store.notes,
+    clipboard: store.clipboard,
+    pomodoroSessions: store.pomodoroSessions.slice(0, 20),
+    appUsage: store.appUsage[todayKey()] || {},
+    journal: store.journal.slice(0, 20),
+    docs: listLocalDocs(),
+    history: store.history.slice(-80),
+    actions: store.actions.slice(0, 50),
+    pendingAction: store.pendingAction,
+    settings: store.settings,
+    keyConfigured: Boolean(getApiKey()),
+    pinRequired: Boolean((process.env.GROOT_ACCESS_PIN || "").trim()),
+    ollama,
+    battery,
+    autoStart,
+    channels,
+    availableModels: [
+      "gemini-flash-latest",
+      "gemini-pro-latest",
+      "gemini-3.5-flash-lite",
+      "gemini-flash-lite-latest",
+      "gemini-3.1-flash-lite-preview",
+    ],
+  };
+}
+
+async function handleChatCore(message, store, onChunk = null) {
+  // 1. Confirmation Gate
+  if (store.pendingAction) {
+    const pending = store.pendingAction;
+    if (isClearYes(message)) {
+      store.pendingAction = null;
+      saveStore(store);
+      const reply = await executePendingAction(pending, store);
+      return { reply, model: "confirmed", toolsUsed: [{ name: pending.action, ok: true }] };
+    }
+    if (isClearNo(message)) {
+      store.pendingAction = null;
+      saveStore(store);
+      return { reply: `Cancelled: ${pending.summary}.`, model: "cancelled", toolsUsed: [] };
+    }
+    store.pendingAction = null;
+    saveStore(store);
+  }
+
+  // 2. Instant Local Command (0.1s, zero internet)
+  const instant = await tryInstantCommand(message, store);
+  if (instant) {
+    if (onChunk) onChunk(instant.text);
+    return { reply: instant.text, model: "local-instant", toolsUsed: [{ name: instant.tool, ok: true }] };
+  }
+
+  // 3. Offline Mode OR Gemini with automatic Ollama fallback
+  let result;
+  if (store.settings?.offlineMode) {
+    result = await chatWithOllama(message, store);
+    if (onChunk) onChunk(result.text);
+  } else {
+    try {
+      result = await chatWithGroot(message, store, { onChunk });
+    } catch (cloudErr) {
+      console.warn("[GROOT] Cloud unavailable, trying Ollama fallback:", cloudErr.message);
+      try {
+        result = await chatWithOllama(message, store);
+        result.model = `${result.model} (offline fallback)`;
+        if (onChunk) onChunk(result.text);
+      } catch {
+        throw cloudErr;
+      }
+    }
+  }
+  return { reply: result.text, model: result.model, toolsUsed: result.toolsUsed || [] };
+}
+
+function recordTurn(store, userText, replyText, meta, toolsUsed = []) {
+  store.history.push({ id: uid(), role: "user", text: redact(userText), time: new Date().toISOString() });
+  store.history.push({ id: uid(), role: "assistant", text: replyText, time: new Date().toISOString(), meta, tools: toolsUsed });
+  if (store.history.length > 240) store.history = store.history.slice(-240);
+  saveStore(store);
+}
+
+// Start background samplers (#19 clipboard, #22 app usage, #10 Telegram if configured)
+setInterval(() => {
+  const s = loadStore();
+  if (s.settings?.clipboardWatch) captureClipboardSnapshot(s).catch(() => {});
+}, 15000);
+setInterval(() => {
+  const s = loadStore();
+  sampleActiveApp(s).catch(() => {});
+}, 60000);
+
+function maybeStartTelegram() {
+  startTelegramBridge(async (text) => {
+    const store = loadStore();
+    const out = await handleChatCore(text, store);
+    recordTurn(store, `[Telegram] ${text}`, out.reply, out.model, out.toolsUsed);
+    return out.reply;
+  });
+}
+maybeStartTelegram();
+
+// Fast CPU delta tracker & cached metrics for holographic dashboard gauges
+let lastCpuInfo = os.cpus();
+function getCpuPercent() {
+  const cpus = os.cpus();
+  let idleDiff = 0, totalDiff = 0;
+  for (let i = 0; i < cpus.length; i++) {
+    const a = lastCpuInfo[i]?.times || cpus[i].times;
+    const b = cpus[i].times;
+    const idle = b.idle - a.idle;
+    const total = (b.user - a.user) + (b.nice - a.nice) + (b.sys - a.sys) + (b.irq - a.irq) + idle;
+    idleDiff += idle;
+    totalDiff += total;
+  }
+  lastCpuInfo = cpus;
+  return totalDiff > 0 ? Math.max(1, Math.min(100, Math.round(100 - (100 * idleDiff) / totalDiff))) : 12;
+}
+
+let cachedDisk = { pct: 0, usedGb: 0, totalGb: 0, ts: 0 };
+let cachedProcs = { list: [], ts: 0 };
+let cachedBat = { data: { available: false, percent: 100, charging: true }, ts: 0 };
+
+async function getFastMetrics() {
+  const totalMem = os.totalmem();
+  const freeMem = os.freemem();
+  const ramUsedGb = ((totalMem - freeMem) / 1e9).toFixed(1);
+  const ramTotalGb = (totalMem / 1e9).toFixed(1);
+  const ramPct = Math.round(((totalMem - freeMem) / totalMem) * 100);
+  const cpuPct = getCpuPercent();
+
+  if (Date.now() - cachedBat.ts > 15000) {
+    cachedBat.data = await getBatteryInfo();
+    cachedBat.ts = Date.now();
+  }
+  if (process.platform === "win32" && Date.now() - cachedDisk.ts > 30000) {
+    try {
+      const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-Command", "$d=Get-PSDrive C; \"$($d.Used)|$($d.Free)\""], { windowsHide: true, timeout: 4000 });
+      const [used, free] = stdout.trim().split("|").map(Number);
+      const tot = used + free;
+      cachedDisk = { pct: tot > 0 ? Math.round((used / tot) * 100) : 0, usedGb: Math.round(used / 1e9), totalGb: Math.round(tot / 1e9), ts: Date.now() };
+    } catch { cachedDisk.ts = Date.now(); }
+  }
+  if (process.platform === "win32" && Date.now() - cachedProcs.ts > 10000) {
+    try {
+      const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-Command", "Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 6 Name, @{N='RAM';E={[math]::Round($_.WorkingSet64/1MB)}} | ConvertTo-Json -Compress"], { windowsHide: true, timeout: 4000 });
+      const parsed = JSON.parse(stdout.trim() || "[]");
+      cachedProcs = { list: Array.isArray(parsed) ? parsed : [parsed], ts: Date.now() };
+    } catch { cachedProcs.ts = Date.now(); }
+  }
+
+  return {
+    cpu: cpuPct,
+    ram: ramPct,
+    ramUsedGb,
+    ramTotalGb,
+    disk: cachedDisk.pct,
+    diskUsedGb: cachedDisk.usedGb,
+    diskTotalGb: cachedDisk.totalGb,
+    battery: cachedBat.data,
+    hostname: os.hostname(),
+    platform: `${os.type()} ${os.release()}`,
+    cores: os.cpus().length,
+    uptimeHrs: (os.uptime() / 3600).toFixed(1),
+    processes: cachedProcs.list,
+  };
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+    const pathname = url.pathname;
+
+    if (pathname.startsWith("/api/") && pathname !== "/api/health" && !isAuthorized(req)) {
+      return sendJson(res, 401, { error: "PIN required. Provide x-groot-pin header." });
+    }
+
+    // --- Health, Metrics, Terminal & Shutdown ---
+    if (pathname === "/api/health" && req.method === "GET") {
+      return sendJson(res, 200, { ok: true, name: "GROOT", version: "1.0.0", features: 30 });
+    }
+    if (pathname === "/api/shutdown" && req.method === "POST") {
+      stopTelegramBridge();
+      sendJson(res, 200, { ok: true, message: "GROOT is shutting down." });
+      console.log("\n  [GROOT] Shutdown requested via HUD Power button. Goodbye!\n");
+      setTimeout(() => {
+        server.close(() => process.exit(0));
+        process.exit(0);
+      }, 300);
+      return;
+    }
+    if (pathname === "/api/metrics" && req.method === "GET") {
+      return sendJson(res, 200, await getFastMetrics());
+    }
+    if (pathname === "/api/terminal" && req.method === "POST") {
+      const body = await readBody(req);
+      const cmd = String(body.cmd || "").trim().toLowerCase();
+      const m = await getFastMetrics();
+      let out = "";
+      if (cmd === "help") out = "Commands: help, status, sysinfo, processes, battery, date, uptime, whoami, ip, clear";
+      else if (cmd === "status") out = `CPU ${m.cpu}% | RAM ${m.ram}% (${m.ramUsedGb}/${m.ramTotalGb} GB) | DISK ${m.disk}% | BAT ${m.battery.available ? m.battery.percent + "%" : "AC"}`;
+      else if (cmd === "sysinfo") out = `Host: ${m.hostname}\nOS: ${m.platform}\nCPU: ${m.cores} cores (${m.cpu}%)\nRAM: ${m.ramUsedGb}/${m.ramTotalGb} GB\nDisk C: ${m.diskUsedGb}/${m.diskTotalGb} GB\nUptime: ${m.uptimeHrs} hrs`;
+      else if (cmd === "processes") out = m.processes.map((p) => `${p.Name.padEnd(20)} ${p.RAM} MB`).join("\n");
+      else if (cmd === "battery") out = m.battery.message || "AC power (no battery)";
+      else if (cmd === "date") out = new Date().toString();
+      else if (cmd === "uptime") out = `${m.uptimeHrs} hours`;
+      else if (cmd === "whoami") out = `${os.userInfo().username}@${m.hostname}`;
+      else if (cmd === "ip") {
+        const nets = Object.values(os.networkInterfaces()).flat().filter((n) => n && n.family === "IPv4" && !n.internal);
+        out = nets.map((n) => n.address).join(", ") || "127.0.0.1";
+      } else {
+        out = `Unknown command "${cmd}". Type "help" for available commands.`;
+      }
+      return sendJson(res, 200, { output: out });
+    }
+    if (pathname === "/api/state" && req.method === "GET") {
+      return sendJson(res, 200, await publicState(loadStore()));
+    }
+
+    // --- Bring-Your-Own-Key Setup Wizard (for anyone cloning/downloading GROOT!) ---
+    if (pathname === "/api/setup" && req.method === "POST") {
+      const body = await readBody(req);
+      const envUpdates = {};
+      if (typeof body.geminiApiKey === "string" && body.geminiApiKey.trim()) envUpdates.GEMINI_API_KEY = body.geminiApiKey.trim();
+      if (typeof body.telegramBotToken === "string") envUpdates.TELEGRAM_BOT_TOKEN = body.telegramBotToken.trim();
+      if (typeof body.telegramChatId === "string") envUpdates.TELEGRAM_CHAT_ID = body.telegramChatId.trim();
+      if (typeof body.gmailAddress === "string") envUpdates.GMAIL_ADDRESS = body.gmailAddress.trim();
+      if (typeof body.gmailAppPassword === "string") envUpdates.GMAIL_APP_PASSWORD = body.gmailAppPassword.trim();
+      if (Object.keys(envUpdates).length) updateEnvFile(envUpdates);
+      if (envUpdates.TELEGRAM_BOT_TOKEN || envUpdates.TELEGRAM_CHAT_ID) maybeStartTelegram();
+
+      const store = loadStore();
+      store.settings = {
+        ...store.settings,
+        ...(typeof body.userName === "string" ? { userName: body.userName.slice(0, 40) } : {}),
+        ...(typeof body.city === "string" ? { city: body.city.slice(0, 50) } : {}),
+        ...(typeof body.language === "string" ? { language: body.language } : {}),
+        ...(typeof body.persona === "string" ? { persona: body.persona } : {}),
+        ...(typeof body.offlineMode === "boolean" ? { offlineMode: body.offlineMode } : {}),
+        setupCompleted: true,
+      };
+      saveStore(store);
+      return sendJson(res, 200, { ok: true, state: await publicState(store) });
+    }
+
+    // --- Standard Chat ---
+    if (pathname === "/api/chat" && req.method === "POST") {
+      const body = await readBody(req);
+      const message = String(body.message || "").trim();
+      if (!message) return sendJson(res, 400, { error: "Message is required." });
+      const store = loadStore();
+      const out = await handleChatCore(message, store);
+      recordTurn(store, message, out.reply, out.model, out.toolsUsed);
+      return sendJson(res, 200, { ...out, state: await publicState(store) });
+    }
+
+    // --- #7 Streaming Chat (SSE) ---
+    if (pathname === "/api/chat/stream" && req.method === "POST") {
+      const body = await readBody(req);
+      const message = String(body.message || "").trim();
+      if (!message) return sendJson(res, 400, { error: "Message is required." });
+
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+      });
+      const emit = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+
+      try {
+        const store = loadStore();
+        const out = await handleChatCore(message, store, (chunk) => emit("chunk", { text: chunk }));
+        recordTurn(store, message, out.reply, out.model, out.toolsUsed);
+        emit("done", { ...out, state: await publicState(store) });
+      } catch (err) {
+        emit("error", { error: err.message });
+      }
+      res.end();
+      return;
+    }
+
+    // --- Confirmation Gate ---
+    if (pathname === "/api/confirm" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      if (!store.pendingAction) return sendJson(res, 200, { reply: "Nothing pending.", state: await publicState(store) });
+      const pending = store.pendingAction;
+      store.pendingAction = null;
+      saveStore(store);
+      const reply = body.approve ? await executePendingAction(pending, store) : `Cancelled: ${pending.summary}.`;
+      store.history.push({ id: uid(), role: "assistant", text: reply, time: new Date().toISOString(), meta: body.approve ? "confirmed" : "cancelled" });
+      saveStore(store);
+      return sendJson(res, 200, { reply, state: await publicState(store) });
+    }
+
+    // --- #5 Screen & Webcam Vision ---
+    if (pathname === "/api/vision" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      let img = body.imageBase64;
+      if (body.mode === "screen") img = await captureScreenshotBase64();
+      const q = String(body.question || "What do you see here? Be concise and helpful.");
+      const out = await analyzeImageWithGemini(img, body.mimeType || "image/jpeg", q, store);
+      recordTurn(store, body.mode === "screen" ? `[Screen] ${q}` : `[Camera] ${q}`, out.text, out.model);
+      return sendJson(res, 200, { reply: out.text, model: out.model, state: await publicState(store) });
+    }
+
+    // --- #13 Gemini Natural Voice TTS ---
+    if (pathname === "/api/tts" && req.method === "POST") {
+      const body = await readBody(req);
+      const audio = await synthesizeSpeechWithGemini(body.text || "", body.voiceName || "Kore");
+      return sendJson(res, 200, audio);
+    }
+
+    // --- #1 Morning Brief ---
+    if (pathname === "/api/brief" && req.method === "GET") {
+      const store = loadStore();
+      const r = await runTool("morning_brief", {}, store);
+      return sendJson(res, 200, { reply: r.message, state: await publicState(store) });
+    }
+
+    // --- #2 Routines ---
+    if (pathname === "/api/routines" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      if (body.action === "run") {
+        const r = await runRoutineByName(body.name || body.id, store);
+        recordTurn(store, `Run routine: ${body.name || body.id}`, r.message, "routine");
+        return sendJson(res, 200, { reply: r.message, state: await publicState(store) });
+      }
+      if (body.action === "add") {
+        store.routines.push({
+          id: uid(),
+          name: String(body.name || "Custom Routine").slice(0, 40),
+          trigger: String(body.trigger || body.name || "custom").toLowerCase().trim(),
+          actions: Array.isArray(body.actions) ? body.actions : [],
+          description: String(body.description || ""),
+        });
+        saveStore(store);
+        return sendJson(res, 200, { ok: true, state: await publicState(store) });
+      }
+      if (body.action === "delete") {
+        store.routines = store.routines.filter((r) => r.id !== body.id);
+        saveStore(store);
+        return sendJson(res, 200, { ok: true, state: await publicState(store) });
+      }
+      return sendJson(res, 400, { error: "Unknown routine action" });
+    }
+
+    // --- #3 Timers ---
+    if (pathname === "/api/timers" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      const r = await runTool("start_timer", { minutes: body.minutes, seconds: body.seconds, label: body.label }, store);
+      return sendJson(res, 200, { reply: r.message, state: await publicState(store) });
+    }
+    if (pathname === "/api/timers" && req.method === "DELETE") {
+      const id = url.searchParams.get("id");
+      const store = loadStore();
+      store.timers = store.timers.filter((t) => t.id !== id);
+      saveStore(store);
+      return sendJson(res, 200, { ok: true, state: await publicState(store) });
+    }
+
+    // --- #12 Local Docs RAG ---
+    if (pathname === "/api/docs/search" && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, { result: searchLocalDocs(body.query || "") });
+    }
+
+    // --- #17 Habits ---
+    if (pathname === "/api/habits" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      if (body.action === "add" && body.name) {
+        store.habits.unshift({ id: uid(), name: String(body.name).slice(0, 50), streak: 0, lastDoneDate: null, history: [] });
+        saveStore(store);
+      } else if (body.action === "toggle" && body.id) {
+        toggleHabitToday(store, body.id);
+      } else if (body.action === "delete" && body.id) {
+        store.habits = store.habits.filter((h) => h.id !== body.id);
+        saveStore(store);
+      }
+      return sendJson(res, 200, { ok: true, state: await publicState(store) });
+    }
+
+    // --- #18 Expenses + CSV Export ---
+    if (pathname === "/api/expenses" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      if (body.action === "delete") {
+        store.expenses = store.expenses.filter((e) => e.id !== body.id);
+        saveStore(store);
+      } else {
+        await runTool("log_expense", body, store);
+      }
+      return sendJson(res, 200, { ok: true, state: await publicState(store) });
+    }
+    if (pathname === "/api/expenses/csv" && req.method === "GET") {
+      const csv = expensesToCsv(loadStore().expenses);
+      res.writeHead(200, {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="groot-expenses.csv"',
+      });
+      return res.end(csv);
+    }
+
+    // --- #18 Notes ---
+    if (pathname === "/api/notes" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      if (body.action === "delete") {
+        store.notes = store.notes.filter((n) => n.id !== body.id);
+        saveStore(store);
+      } else {
+        await runTool("add_note", body, store);
+      }
+      return sendJson(res, 200, { ok: true, state: await publicState(store) });
+    }
+
+    // --- #19 Clipboard ---
+    if (pathname === "/api/clipboard/snapshot" && req.method === "POST") {
+      const store = loadStore();
+      const item = await captureClipboardSnapshot(store);
+      return sendJson(res, 200, { ok: true, item, state: await publicState(store) });
+    }
+
+    // --- #20 Email / Message Writer ---
+    if (pathname === "/api/writer" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      const prompt = `Rewrite/draft a ${body.tone || "polite and concise"} message based on this request:\n\n${body.text || ""}`;
+      const out = await quickGenerate(prompt, store);
+      return sendJson(res, 200, { draft: out.text, model: out.model });
+    }
+
+    // --- #25 Voice Journal / Brain Dump ---
+    if (pathname === "/api/journal" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      const raw = String(body.text || "").trim();
+      if (!raw) return sendJson(res, 400, { error: "Journal text required." });
+      let summary = raw;
+      let tasks = [];
+      if (!store.settings?.offlineMode && getApiKey()) {
+        try {
+          const out = await quickGenerate(
+            `Turn this spoken brain dump into concise bullet points. Then list any action items prefixed with "TASK: ".\n\n${raw}`,
+            store
+          );
+          summary = out.text;
+          tasks = out.text.split("\n").filter((l) => /^TASK:/i.test(l.trim())).map((l) => l.replace(/^TASK:\s*/i, "").trim());
+        } catch {}
+      }
+      const entry = { id: uid(), raw: redact(raw), summary, tasks, createdAt: new Date().toISOString() };
+      store.journal.unshift(entry);
+      for (const t of tasks.slice(0, 5)) {
+        store.reminders.unshift({ id: uid(), text: t, when: "From brain dump", dueAt: null, done: false, fired: false, createdAt: new Date().toISOString() });
+      }
+      saveStore(store);
+      return sendJson(res, 200, { ok: true, entry, state: await publicState(store) });
+    }
+
+    // --- #23 System Inspector & #11 Pilot ---
+    if (pathname === "/api/inspector" && req.method === "GET") {
+      const [processes, startup, battery] = await Promise.all([getTopProcesses(), getStartupApps(), getBatteryInfo()]);
+      return sendJson(res, 200, { processes, startup, battery });
+    }
+    if (pathname === "/api/pilot" && req.method === "GET") {
+      return sendJson(res, 200, await inspectActiveWindowButtons());
+    }
+
+    // --- #26 Proactive Alerts ---
+    if (pathname === "/api/alerts" && req.method === "GET") {
+      return sendJson(res, 200, { alerts: await getProactiveAlerts(loadStore()) });
+    }
+
+    // --- #27 Windows Auto-Start ---
+    if (pathname === "/api/autostart" && req.method === "POST") {
+      const body = await readBody(req);
+      const result = setAutoStart(Boolean(body.enable));
+      return sendJson(res, 200, { ...result, state: await publicState(loadStore()) });
+    }
+
+    // --- #29 Memory & Reminders ---
+    if (pathname === "/api/memories" && req.method === "DELETE") {
+      const id = url.searchParams.get("id");
+      const store = loadStore();
+      store.memories = store.memories.filter((m) => m.id !== id);
+      saveStore(store);
+      return sendJson(res, 200, { ok: true, memories: store.memories });
+    }
+    if (pathname === "/api/memories/consolidate" && req.method === "POST") {
+      const store = loadStore();
+      const resInfo = consolidateMemoriesSimple(store);
+      return sendJson(res, 200, { ok: true, ...resInfo, state: await publicState(store) });
+    }
+    if (pathname === "/api/reminders" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      const item = store.reminders.find((r) => r.id === body.id);
+      if (item) { item.done = !item.done; saveStore(store); }
+      return sendJson(res, 200, { ok: true, reminders: store.reminders });
+    }
+
+    // --- Settings & History ---
+    if (pathname === "/api/settings" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      const allowed = ["userName", "city", "model", "ollamaModel", "offlineMode", "theme", "language", "persona", "voiceEnabled", "ttsProvider", "wakeWordEnabled", "proactiveAlerts", "clipboardWatch"];
+      for (const k of allowed) {
+        if (k in body) store.settings[k] = body[k];
+      }
+      saveStore(store);
+      return sendJson(res, 200, { ok: true, settings: store.settings, state: await publicState(store) });
+    }
+    if (pathname === "/api/history" && req.method === "DELETE") {
+      const store = loadStore();
+      store.history = [];
+      saveStore(store);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // --- Static Files ---
+    let filePath = path.normalize(path.join(PUBLIC_DIR, pathname === "/" ? "index.html" : pathname));
+    if (!filePath.startsWith(PUBLIC_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      filePath = path.join(PUBLIC_DIR, "index.html");
+    }
+    const ext = path.extname(filePath);
+    res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
+    fs.createReadStream(filePath).pipe(res);
+  } catch (err) {
+    console.error("[GROOT ERROR]", err);
+    sendJson(res, 500, { error: err.message || "Internal server error" });
+  }
+});
+
+server.on("close", () => stopTelegramBridge());
+
+server.listen(PORT, HOST, () => {
+  console.log(`\n  GROOT v1.0 Personal AI Assistant is online`);
+  console.log(`  Open HUD:  http://${HOST}:${PORT}`);
+  console.log(`  Cloud AI:  ${getApiKey() ? "Gemini key configured" : "Not set (use Setup Wizard or Ollama offline)"}`);
+  console.log(`  Privacy:   Bound to ${HOST} only\n`);
+});

@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GROOT</title>
+  <link rel="icon" type="image/x-icon" href="/groot.ico" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#06b6d4" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body data-theme="cyan">
+  <div class="bg-grid"></div>
+  <div class="bg-ambient"></div>
+
+  <div id="alertToast" class="alert-toast hidden"></div>
+
+  <!-- BYOK Setup Wizard Modal -->
+  <div id="setupModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>Welcome to GROOT v1.0</h2>
+      <p class="modal-sub">Add your own API key to unlock Gemini cloud AI, or click <strong>Use Offline Only</strong> to run locally on Ollama. Keys stay strictly inside your local <code>.env</code>.</p>
+      <label class="field"><span>Your Name</span><input id="wizName" type="text" placeholder="Boss" /></label>
+      <label class="field"><span>Default City (Weather)</span><input id="wizCity" type="text" placeholder="Delhi" /></label>
+      <label class="field"><span>Google Gemini API Key (optional for offline mode)</span><input id="wizKey" type="password" placeholder="Leave blank to keep existing or use Ollama offline" /></label>
+      <div class="row-2">
+        <label class="field"><span>Language</span>
+          <select id="wizLang">
+            <option value="en-IN">English (IN)</option><option value="en-US">English (US)</option>
+            <option value="hinglish">Hinglish</option><option value="hi-IN">Hindi</option>
+            <option value="es-ES">Spanish</option><option value="fr-FR">French</option><option value="pt-BR">Portuguese</option>
+          </select>
+        </label>
+        <label class="field"><span>Personality</span>
+          <select id="wizPersona">
+            <option value="groot">GROOT</option><option value="focus">Focus</option>
+            <option value="coder">Coder</option><option value="jarvis">Jarvis</option>
+          </select>
+        </label>
+      </div>
+      <details class="opt-details">
+        <summary>Optional: Telegram Bot &amp; Gmail Config</summary>
+        <label class="field"><span>Telegram Bot Token</span><input id="wizTgToken" type="password" placeholder="123456:AA..." /></label>
+        <label class="field"><span>Telegram Chat ID</span><input id="wizTgChat" type="text" placeholder="Numeric chat ID" /></label>
+        <label class="field"><span>Gmail Address</span><input id="wizGmail" type="email" placeholder="you@gmail.com" /></label>
+        <label class="field"><span>Gmail App Password</span><input id="wizGmailPass" type="password" placeholder="16-char app password" /></label>
+      </details>
+      <div class="modal-actions">
+        <button id="wizSkip" class="hud-btn">Use Offline Only</button>
+        <button id="wizSave" class="send-btn">Save &amp; Launch</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Camera Vision Modal -->
+  <div id="cameraModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>Webcam Vision</h2>
+      <video id="camVideo" autoplay playsinline style="width:100%;border-radius:12px;background:#000;max-height:280px;"></video>
+      <input id="camQuestion" type="text" placeholder="Ask about what the camera sees..." />
+      <div class="modal-actions">
+        <button id="camClose" class="hud-btn">Cancel</button>
+        <button id="camSnap" class="send-btn">Snap &amp; Analyze</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-shell" id="appShell">
+    <!-- Sleek Custom Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot-live"></span>
+        <h1>GROOT</h1>
+        <span class="status-pill" id="statusBadge">ONLINE</span>
+      </div>
+      <div class="top-actions">
+        <button class="hud-btn" id="themeCycleBtn" title="Cycle hologram theme">Theme</button>
+        <button class="hud-btn" id="offlineToggle" title="AUTO (Gemini + Ollama fallback) / OFFLINE (Ollama only)">AUTO</button>
+        <button class="hud-btn" id="wakeToggle" title="Hands-free 'Groot, ...' wake word">Wake: OFF</button>
+        <button class="hud-btn active" id="voiceToggle">Voice: ON</button>
+        <button class="hud-btn" id="fullscreenBtn" title="Hide titlebar (Full Hologram Mode)">Fullscreen</button>
+        <button class="hud-btn" id="drawerToggle">Control Center</button>
+        <button class="hud-btn power-btn" id="powerBtn" title="Turn OFF GROOT completely in one click">⏻ Power Off</button>
+      </div>
+    </header>
+
+    <!-- 3-Column Holographic Command Center -->
+    <main class="command-grid">
+      <!-- LEFT COLUMN -->
+      <div class="col col-left">
+        <!-- SYSTEM OVERVIEW -->
+        <section class="panel">
+          <div class="panel-head"><span>SYSTEM OVERVIEW</span><span class="panel-dots">─ □ ×</span></div>
+          <div class="gauge-row">
+            <div class="gauge">
+              <svg viewBox="0 0 64 64"><circle class="g-bg" cx="32" cy="32" r="26"/><circle class="g-fg" id="gCpu" cx="32" cy="32" r="26"/></svg>
+              <div class="g-val" id="vCpu">--%</div>
+              <div class="g-lbl">CPU</div>
+            </div>
+            <div class="gauge">
+              <svg viewBox="0 0 64 64"><circle class="g-bg" cx="32" cy="32" r="26"/><circle class="g-fg fg-2" id="gRam" cx="32" cy="32" r="26"/></svg>
+              <div class="g-val" id="vRam">--%</div>
+              <div class="g-lbl">RAM</div>
+            </div>
+            <div class="gauge">
+              <svg viewBox="0 0 64 64"><circle class="g-bg" cx="32" cy="32" r="26"/><circle class="g-fg fg-3" id="gDisk" cx="32" cy="32" r="26"/></svg>
+              <div class="g-val" id="vDisk">--%</div>
+              <div class="g-lbl">DISK</div>
+            </div>
+            <div class="gauge">
+              <svg viewBox="0 0 64 64"><circle class="g-bg" cx="32" cy="32" r="26"/><circle class="g-fg fg-4" id="gBat" cx="32" cy="32" r="26"/></svg>
+              <div class="g-val" id="vBat">--%</div>
+              <div class="g-lbl">BAT</div>
+            </div>
+          </div>
+          <div class="overview-sub" id="overviewSub">Initializing sensors...</div>
+        </section>
+
+        <!-- TERMINAL -->
+        <section class="panel panel-grow">
+          <div class="panel-head"><span>TERMINAL</span><span class="panel-dots">─ □ ×</span></div>
+          <div class="term-out" id="termOut">groot@windows:~$ sysinfo
+Type "help" for safe quick commands.</div>
+          <form id="termForm" class="term-in">
+            <span>$</span>
+            <input id="termInput" type="text" placeholder="help / status / ip / processes" autocomplete="off" />
+          </form>
+        </section>
+
+        <!-- REAL-TIME LOGS -->
+        <section class="panel panel-logs">
+          <div class="panel-head"><span>REAL-TIME LOGS</span><span class="panel-dots">×</span></div>
+          <div class="logs-list" id="logsList"></div>
+        </section>
+      </div>
+
+      <!-- CENTER HOLOGRAM STAGE -->
+      <div class="col col-center">
+        <div class="holo-stage" id="orbClickArea" title="Click hologram to talk to GROOT">
+          <div class="holo-glow-back"></div>
+          <img src="/groot-holo.jpg" alt="GROOT Hologram" class="holo-img" id="holoImg" />
+          <div class="holo-ring ring-1"></div>
+          <div class="holo-ring ring-2"></div>
+          <div class="holo-nameplate">
+            <span class="holo-brand">GROOT</span>
+            <span class="holo-state" id="orbStateText">READY</span>
+          </div>
+        </div>
+        <div class="center-meta">
+          <span id="teleClock">--:--</span> ·
+          <span id="teleBrain">GEMINI</span> ·
+          <span>Timers: <strong id="teleTimers">0</strong></span>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN -->
+      <div class="col col-right">
+        <!-- AI CHAT INTERFACE -->
+        <section class="panel chat-panel">
+          <div class="panel-head"><span>AI CHAT INTERFACE</span><span class="panel-dots">─ □ ×</span></div>
+          <div id="approvalBanner" class="approval-banner hidden">
+            <div>
+              <div class="approval-title">Confirmation Required</div>
+              <div id="approvalSummary" class="approval-summary"></div>
+            </div>
+            <div class="approval-btns">
+              <button id="approveBtn" class="btn-approve">Yes</button>
+              <button id="cancelBtn" class="btn-cancel">Cancel</button>
+            </div>
+          </div>
+          <div id="messages" class="messages"></div>
+          <form id="chatForm" class="composer">
+            <button type="button" id="micBtn" class="icon-btn" title="Voice input">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" y1="19" x2="12" y2="23"/>
+              </svg>
+            </button>
+            <input id="chatInput" type="text" placeholder="Ask GROOT anything..." autocomplete="off" />
+            <button type="button" id="stopSpeakBtn" class="icon-btn hidden" title="Stop speaking">■</button>
+            <button type="submit" id="sendBtn" class="send-btn">❯</button>
+          </form>
+        </section>
+
+        <!-- SYSTEM MONITOR -->
+        <section class="panel monitor-panel">
+          <div class="panel-head"><span>SYSTEM MONITOR</span><span class="panel-dots">LIVE</span></div>
+          <div class="spark-grid">
+            <div class="spark-box">
+              <div class="spark-head"><span>CPU Usage</span><strong id="mCpu">--%</strong></div>
+              <svg class="spark" viewBox="0 0 120 26"><polyline id="sparkCpu" points="0,20 120,20"/></svg>
+            </div>
+            <div class="spark-box">
+              <div class="spark-head"><span>RAM Usage</span><strong id="mRam">--%</strong></div>
+              <svg class="spark" viewBox="0 0 120 26"><polyline id="sparkRam" class="sp-2" points="0,20 120,20"/></svg>
+            </div>
+          </div>
+          <div class="proc-list" id="procList"></div>
+        </section>
+
+        <!-- SHORTCUTS -->
+        <section class="panel shortcuts-panel">
+          <div class="panel-head"><span>SHORTCUTS</span></div>
+          <div class="shortcuts-row">
+            <button class="sc-btn" id="btnBrief"><span>☀️</span><small>Morning Brief</small></button>
+            <button class="sc-btn" id="btnScreen"><span>🖥️</span><small>Read Screen</small></button>
+            <button class="sc-btn" id="btnCamera"><span>📷</span><small>Camera Vision</small></button>
+            <button class="sc-btn" data-prompt="Clean temp files"><span>🧹</span><small>Clean Temp</small></button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Control Center Drawer -->
+  <aside id="drawer" class="drawer hidden">
+    <div class="drawer-head"><h2>Control Center</h2><button id="closeDrawer" class="icon-btn">✕</button></div>
+    <div class="tabs">
+      <button class="tab active" data-tab="routines">Routines</button>
+      <button class="tab" data-tab="memory">Memory</button>
+      <button class="tab" data-tab="trackers">Trackers</button>
+      <button class="tab" data-tab="tools">Tools</button>
+      <button class="tab" data-tab="log">Log</button>
+      <button class="tab" data-tab="settings">Settings</button>
+    </div>
+    <div class="drawer-body">
+      <div id="tab-routines" class="tab-pane active"></div>
+      <div id="tab-memory" class="tab-pane"></div>
+      <div id="tab-trackers" class="tab-pane"></div>
+      <div id="tab-tools" class="tab-pane"></div>
+      <div id="tab-log" class="tab-pane"></div>
+      <div id="tab-settings" class="tab-pane">
+        <button id="openWizardBtn" class="hud-btn full-w">Open API / Setup Wizard</button>
+        <label class="field"><span>Your Name</span><input id="setUserName" type="text" /></label>
+        <label class="field"><span>Default City</span><input id="setCity" type="text" /></label>
+        <div class="row-2">
+          <label class="field"><span>Language</span>
+            <select id="setLang">
+              <option value="en-IN">English (IN)</option><option value="en-US">English (US)</option>
+              <option value="hinglish">Hinglish</option><option value="hi-IN">Hindi</option>
+              <option value="es-ES">Spanish</option><option value="fr-FR">French</option><option value="pt-BR">Portuguese</option>
+            </select>
+          </label>
+          <label class="field"><span>Personality</span>
+            <select id="setPersona">
+              <option value="groot">GROOT</option><option value="focus">Focus</option>
+              <option value="coder">Coder</option><option value="jarvis">Jarvis</option>
+            </select>
+          </label>
+        </div>
+        <label class="field"><span>Gemini Model (Cloud)</span><select id="setModel"></select></label>
+        <label class="field"><span>Ollama Model (Local Offline)</span><select id="setOllamaModel"></select></label>
+        <label class="field"><span>Voice Engine</span>
+          <select id="setTts">
+            <option value="browser">Browser / Offline Windows Voice</option>
+            <option value="gemini">Gemini Natural Neural TTS (Cloud)</option>
+          </select>
+        </label>
+        <label class="field"><span>7 Hologram Themes</span>
+          <div class="theme-swatches">
+            <button data-set-theme="cyan" style="--sw:#06b6d4" title="Hologram Cyan"></button>
+            <button data-set-theme="groot" style="--sw:#22c55e" title="Groot Emerald"></button>
+            <button data-set-theme="violet" style="--sw:#a855f7" title="Cyber Violet"></button>
+            <button data-set-theme="red" style="--sw:#ef4444" title="Ultron Red"></button>
+            <button data-set-theme="gold" style="--sw:#f59e0b" title="Stark Gold"></button>
+            <button data-set-theme="rose" style="--sw:#ec4899" title="Quantum Rose"></button>
+            <button data-set-theme="ice" style="--sw:#60a5fa" title="Glacier Blue"></button>
+          </div>
+        </label>
+        <label class="check-row"><input id="chkProactive" type="checkbox" /> Proactive timer / battery alerts</label>
+        <label class="check-row"><input id="chkClipboard" type="checkbox" /> Auto-capture clipboard history</label>
+        <label class="check-row"><input id="chkAutostart" type="checkbox" /> Auto-start GROOT with Windows</label>
+        <div class="settings-status" id="ollamaStatus"></div>
+        <div class="settings-status" id="keyStatus"></div>
+        <div class="settings-status" id="channelStatus"></div>
+        <button id="saveSettingsBtn" class="send-btn full-w">Save Settings</button>
+        <button id="clearHistoryBtn" class="hud-btn full-w danger">Clear Chat History</button>
+      </div>
+    </div>
+  </aside>
+
+  <script src="/app.js"></script>
+</body>
+</html>
