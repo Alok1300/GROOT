@@ -29,9 +29,17 @@ const cpuHist = Array(24).fill(12), ramHist = Array(24).fill(50);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 function escapeHtml(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function highlightCode(code) {
+  let s = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  s = s.replace(/(\/\/[^\n]*)/g, '<span class="tok-cmt">$1</span>');
+  s = s.replace(/(&quot;[^&]*&quot;|'[^']*'|`[^`]*`)/g, '<span class="tok-str">$1</span>');
+  s = s.replace(/\b(const|let|var|function|return|if|else|for|while|async|await|import|export|class|def|try|catch)\b/g, '<span class="tok-kw">$1</span>');
+  s = s.replace(/\b(\d+)\b/g, '<span class="tok-num">$1</span>');
+  return s;
+}
 function renderMarkdown(raw) {
   let h = escapeHtml(raw);
-  h = h.replace(/```([\s\S]*?)```/g, (_, c) => `<pre><code>${c.trim()}</code></pre>`);
+  h = h.replace(/```(?:\w+)?\n?([\s\S]*?)```/g, (_, c) => `<pre><code>${highlightCode(c.trim())}</code></pre>`);
   h = h.replace(/`([^`]+)`/g, "<code>$1</code>");
   h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   h = h.replace(/\*([^*]+)\*/g, "<em>$1</em>");
@@ -40,12 +48,17 @@ function renderMarkdown(raw) {
 }
 
 function setOrbMode(mode) {
+  const prev = orbMode;
   orbMode = mode;
   const label = mode === "idle" ? "STANDBY" : mode.toUpperCase();
   $("orbStateText").textContent = label;
   const frame = $("orbClickArea");
   frame.classList.remove("listening", "thinking", "speaking");
   if (mode === "listening" || mode === "thinking" || mode === "speaking") frame.classList.add(mode);
+  document.body.classList.toggle("ai-active", mode === "listening" || mode === "thinking" || mode === "speaking");
+  if (prev !== mode && mode !== "idle") {
+    frame.classList.remove("state-flash"); void frame.offsetWidth; frame.classList.add("state-flash");
+  }
 }
 
 // --- Dock & Panel Visibility Controls ---
@@ -144,6 +157,7 @@ function toggleAmbient() {
 }
 function showToast(text) {
   const el = $("alertToast"); el.textContent = text; el.classList.remove("hidden"); playChime();
+  window.pushNotification?.(text);
   if ("Notification" in window && Notification.permission === "granted") new Notification("GROOT", { body: text });
   setTimeout(() => el.classList.add("hidden"), 4500);
 }
@@ -171,6 +185,7 @@ function stopSpeaking() {
   window.speechSynthesis?.cancel();
   if (activeAudio) { activeAudio.pause(); activeAudio = null; }
   $("stopSpeakBtn").classList.add("hidden"); setOrbMode("idle");
+  window.showCaption?.("");
 }
 function cleanSpeechText(t) { return String(t || "").replace(/```[\s\S]*?```/g, " code snippet ").replace(/`([^`]+)`/g, "$1").replace(/https?:\/\/\S+/g, "link").replace(/[*_#>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 600); }
 function pcmToWavUrl(b64, rate = 24000) {
@@ -204,7 +219,7 @@ async function speak(text) {
   if (!v) v = voices.find((x) => /natural|neural|online/i.test(x.name)) || voices.find((x) => x.lang.startsWith("en")) || voices[0];
   const prof = { calm: [0.98, 0.95], warm: [1.02, 1.03], deep: [0.94, 0.82], cyber: [1.08, 0.9] }[state.settings.voiceProfile] || [0.98, 0.95];
   const u = new SpeechSynthesisUtterance(clean); if (v) u.voice = v; u.rate = prof[0]; u.pitch = prof[1];
-  u.onstart = () => { setOrbMode("speaking"); $("stopSpeakBtn").classList.remove("hidden"); };
+  u.onstart = () => { setOrbMode("speaking"); $("stopSpeakBtn").classList.remove("hidden"); window.showCaption?.(clean); };
   u.onend = () => stopSpeaking(); u.onerror = () => stopSpeaking();
   window.speechSynthesis.speak(u);
 }
@@ -222,18 +237,37 @@ function renderLogs() {
 function renderMessages(streaming = null) {
   const box = $("messages");
   if (!state.history.length && streaming === null) {
-    box.innerHTML = `<div class="msg assistant"><div class="msg-meta">GROOT · ready</div><div class="msg-text">Hello! I am <strong>GROOT</strong>. Click the hologram or type below — open <strong>⚙</strong> in the top-right for all voices, themes, routines, memory &amp; settings.</div></div>`;
+    box.innerHTML = `<div class="msg assistant"><div class="msg-meta">GROOT · ready</div><div class="msg-text">Hello! I am <strong>GROOT</strong>. Pick a quick starter below or ask anything:</div>
+      <div class="starter-grid">
+        <button class="starter-card" onclick="sendQuick('Give me a Morning Brief')">☀️ Morning Brief<small>Weather, news &amp; PC</small></button>
+        <button class="starter-card" onclick="sendQuick('Check my PC health and top processes')">💻 PC Health<small>RAM, CPU &amp; apps</small></button>
+        <button class="starter-card" onclick="sendQuick('Write a clean JS function to sort an array')">⚡ Code Helper<small>Fast snippets</small></button>
+        <button class="starter-card" onclick="sendQuick('Start a 25 minute focus session')">🎯 Focus Timer<small>Pomodoro arc</small></button>
+      </div>
+    </div>`;
     return;
   }
   const items = state.history.map((m, i) => {
     const t = m.time ? new Date(m.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
     const pills = (m.tools || []).map((x) => `<span class="tool-pill">${escapeHtml(x.name)}</span>`).join("");
-    const acts = m.role === "assistant" ? `<div class="msg-actions"><button class="msg-act-btn" onclick="copyMsg(${i})">Copy</button><button class="msg-act-btn" onclick="speakMsg(${i})">Speak</button></div>` : "";
-    return `<div class="msg ${m.role === "user" ? "user" : "assistant"}"><div class="msg-meta">${m.role === "user" ? `You · ${t}` : `GROOT · ${escapeHtml(m.meta || state.settings.model)} · ${t}`}</div><div class="msg-text">${m.role === "user" ? escapeHtml(m.text) : renderMarkdown(m.text)}</div>${(pills || acts) ? `<div class="msg-foot"><div>${pills}</div>${acts}</div>` : ""}</div>`;
+    const acts = m.role === "assistant"
+      ? `<div class="msg-actions"><button class="msg-act-btn" onclick="copyMsg(${i})">Copy</button><button class="msg-act-btn" onclick="speakMsg(${i})">Speak</button><button class="msg-act-btn" onclick="togglePinMsg(this)">Pin</button><button class="msg-act-btn" onclick="retryMsg(${i})">Retry</button></div>`
+      : "";
+    const isLastAi = m.role === "assistant" && i === state.history.length - 1;
+    const chips = isLastAi
+      ? `<div class="quick-chips"><button class="q-chip" onclick="sendQuick('Summarize that in 2 short bullets')">Summarize</button><button class="q-chip" onclick="sendQuick('Explain that more simply')">Simpler</button><button class="q-chip" onclick="sendQuick('Give a practical example')">Example</button></div>`
+      : "";
+    return `<div class="msg ${m.role === "user" ? "user" : "assistant"}"><div class="msg-meta">${m.role === "user" ? `You · ${t}` : `GROOT · ${escapeHtml(m.meta || state.settings.model)} · ${t}`}</div><div class="msg-text">${m.role === "user" ? escapeHtml(m.text) : renderMarkdown(m.text)}</div>${(pills || acts) ? `<div class="msg-foot"><div>${pills}</div>${acts}</div>` : ""}${chips}</div>`;
   });
   if (streaming !== null) items.push(`<div class="msg assistant"><div class="msg-meta">GROOT · streaming...</div><div class="msg-text">${renderMarkdown(streaming || "...")}</div></div>`);
   box.innerHTML = items.join(""); box.scrollTop = box.scrollHeight;
 }
+window.sendQuick = (t) => sendMessage(t);
+window.retryMsg = (i) => {
+  for (let j = i - 1; j >= 0; j--) {
+    if (state.history[j]?.role === "user") { sendMessage(state.history[j].text); break; }
+  }
+};
 function renderApproval() { $("approvalBanner").classList.toggle("hidden", !state.pendingAction); if (state.pendingAction) $("approvalSummary").textContent = state.pendingAction.summary; }
 
 function renderDrawer() {
@@ -264,6 +298,8 @@ function renderDrawer() {
   $("keyStatus").textContent = `Keys — Gemini:${state.providers?.gemini ? "✓" : "✗"} Groq:${state.providers?.groq ? "✓" : "✗"} OpenRouter:${state.providers?.openrouter ? "✓" : "✗"} OpenAI:${state.providers?.openai ? "✓" : "✗"}`;
 
   const activeTimers = (state.timers || []).filter((t) => !t.done);
+  window.__grootActiveTimerEnd = activeTimers[0]?.endAt || null;
+  window.__grootActiveTimerDur = activeTimers[0]?.durationSec || null;
   $("tab-routines").innerHTML = `
     <div class="section-title">Quick Timers</div>
     <div class="inline-form"><input id="timerMins" type="number" min="1" value="5" style="width:70px" /><input id="timerLabel" type="text" placeholder="Label" /><button class="mini-btn" onclick="startQuickTimer()">Start</button></div>
@@ -489,7 +525,7 @@ $("wizSkip").addEventListener("click", async () => { state = (await (await fetch
 $("wizSave").addEventListener("click", async () => { state = (await (await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userName: $("wizName").value.trim() || "Boss", city: $("wizCity").value.trim() || "Delhi", geminiApiKey: $("wizKey").value.trim(), groqApiKey: $("wizGroq").value.trim(), openrouterApiKey: $("wizOr").value.trim(), openaiApiKey: $("wizOai").value.trim(), telegramBotToken: $("wizTgToken").value.trim(), telegramChatId: $("wizTgChat").value.trim(), gmailAddress: $("wizGmail").value.trim(), gmailAppPassword: $("wizGmailPass").value.trim(), offlineMode: false }) })).json()).state; renderDrawer(); $("setupModal").classList.add("hidden"); showToast("Saved!"); });
 document.querySelectorAll(".sc-card[data-prompt]").forEach((b) => b.addEventListener("click", () => sendMessage(b.dataset.prompt)));
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => { document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active")); document.querySelectorAll(".tab-pane").forEach((x) => x.classList.remove("active")); t.classList.add("active"); $(`tab-${t.dataset.tab}`).classList.add("active"); }));
-document.querySelectorAll("[data-set-theme]").forEach((b) => b.addEventListener("click", () => saveSettings({ theme: b.dataset.setTheme })));
+document.querySelectorAll("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { window.triggerThemeRipple?.(); saveSettings({ theme: b.dataset.setTheme }); }));
 $("setTts").addEventListener("change", populateVoiceSelect);
 $("testVoiceBtn").addEventListener("click", async () => { await saveSettings({ ttsProvider: $("setTts").value, voiceName: $("setVoiceName").value, voiceProfile: $("setVoiceProfile").value, voiceEnabled: true }); speak(`Hello ${state.settings.userName || "Boss"}, I am Groot. This is my new voice.`); });
 $("saveSettingsBtn").addEventListener("click", async () => {
