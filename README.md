@@ -1,4 +1,6 @@
-# GROOT v1.0 — Personal AI Assistant
+# GROOT v3.1 — Personal AI Assistant
+
+> **📖 Full step-by-step guide: [USER_MANUAL.md](USER_MANUAL.md)**
 
 > **A zero-dependency, privacy-first, offline-capable personal AI assistant for Windows, macOS, Linux, and Mobile.**
 > Reconstructed from [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) (Apache-2.0) and powered by **Google Gemini** + **Local Ollama (100% Offline Fallback)**.
