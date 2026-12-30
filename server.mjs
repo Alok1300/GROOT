@@ -31,6 +31,12 @@ import {
   toggleHabitToday,
 } from "./lib/features.mjs";
 import { getChannelsStatus, startTelegramBridge, stopTelegramBridge } from "./lib/channels.mjs";
+import { chatWithOpenAICompat, getConfiguredProviders } from "./lib/providers.mjs";
+import { loadSkills } from "./lib/skills.mjs";
+import { buildDailyWrapUp, getMarketTicker, getNetStatus, runSafeJs } from "./lib/v2.mjs";
+
+let SKILLS = [];
+loadSkills().then((s) => { SKILLS = s; }).catch(() => {});
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 process.chdir(__dirname);
@@ -108,6 +114,10 @@ async function publicState(store) {
     appUsage: store.appUsage[todayKey()] || {},
     journal: store.journal.slice(0, 20),
     docs: listLocalDocs(),
+    skills: SKILLS.map((s) => ({ name: s.name, description: s.description, file: s.file })),
+    providers: getConfiguredProviders(),
+    threads: (store.threads || [{ id: "main", title: "General", history: store.history }]).map((t) => ({ id: t.id, title: t.title, count: (t.history || []).length })),
+    activeThreadId: store.activeThreadId || "main",
     history: store.history.slice(-80),
     actions: store.actions.slice(0, 50),
     pendingAction: store.pendingAction,
@@ -119,11 +129,11 @@ async function publicState(store) {
     autoStart,
     channels,
     availableModels: [
+      "auto",
       "gemini-flash-latest",
       "gemini-pro-latest",
       "gemini-3.5-flash-lite",
       "gemini-flash-lite-latest",
-      "gemini-3.1-flash-lite-preview",
     ],
   };
 }
@@ -147,21 +157,36 @@ async function handleChatCore(message, store, onChunk = null) {
     saveStore(store);
   }
 
-  // 2. Instant Local Command (0.1s, zero internet)
+  // 2. Custom Plugin / Skills fast check (#34)
+  for (const sk of SKILLS) {
+    if (sk.trigger && sk.trigger.test(message.trim())) {
+      const out = await sk.run(message.trim(), store);
+      if (onChunk) onChunk(out);
+      return { reply: out, model: `skill/${sk.name}`, toolsUsed: [{ name: sk.name, ok: true }] };
+    }
+  }
+
+  // 3. Instant Local Command (0.1s, zero internet)
   const instant = await tryInstantCommand(message, store);
   if (instant) {
     if (onChunk) onChunk(instant.text);
     return { reply: instant.text, model: "local-instant", toolsUsed: [{ name: instant.tool, ok: true }] };
   }
 
-  // 3. Offline Mode OR Gemini with automatic Ollama fallback
+  // 4. Offline Mode OR Selected Provider (Gemini / Groq / OpenRouter / OpenAI) with Ollama fallback
   let result;
   if (store.settings?.offlineMode) {
     result = await chatWithOllama(message, store);
     if (onChunk) onChunk(result.text);
   } else {
+    const prov = store.settings?.provider || "gemini";
     try {
-      result = await chatWithGroot(message, store, { onChunk });
+      if (prov !== "gemini") {
+        const sys = `You are GROOT — ${store.settings?.userName || "Boss"}'s fast, intelligent personal AI assistant. Be crisp and helpful.`;
+        result = await chatWithOpenAICompat(prov, message, store, sys, onChunk);
+      } else {
+        result = await chatWithGroot(message, store, { onChunk });
+      }
     } catch (cloudErr) {
       console.warn("[GROOT] Cloud unavailable, trying Ollama fallback:", cloudErr.message);
       try {
@@ -176,10 +201,20 @@ async function handleChatCore(message, store, onChunk = null) {
   return { reply: result.text, model: result.model, toolsUsed: result.toolsUsed || [] };
 }
 
+function syncActiveThread(store) {
+  if (!Array.isArray(store.threads) || !store.threads.length) {
+    store.threads = [{ id: "main", title: "General", history: store.history || [], createdAt: new Date().toISOString() }];
+    store.activeThreadId = "main";
+  }
+  const active = store.threads.find((t) => t.id === store.activeThreadId) || store.threads[0];
+  active.history = store.history;
+}
+
 function recordTurn(store, userText, replyText, meta, toolsUsed = []) {
   store.history.push({ id: uid(), role: "user", text: redact(userText), time: new Date().toISOString() });
   store.history.push({ id: uid(), role: "assistant", text: replyText, time: new Date().toISOString(), meta, tools: toolsUsed });
   if (store.history.length > 240) store.history = store.history.slice(-240);
+  syncActiveThread(store);
   saveStore(store);
 }
 
@@ -252,6 +287,7 @@ async function getFastMetrics() {
     } catch { cachedProcs.ts = Date.now(); }
   }
 
+  const net = await getNetStatus();
   return {
     cpu: cpuPct,
     ram: ramPct,
@@ -260,6 +296,7 @@ async function getFastMetrics() {
     disk: cachedDisk.pct,
     diskUsedGb: cachedDisk.usedGb,
     diskTotalGb: cachedDisk.totalGb,
+    net,
     battery: cachedBat.data,
     hostname: os.hostname(),
     platform: `${os.type()} ${os.release()}`,
@@ -280,7 +317,54 @@ const server = http.createServer(async (req, res) => {
 
     // --- Health, Metrics, Terminal & Shutdown ---
     if (pathname === "/api/health" && req.method === "GET") {
-      return sendJson(res, 200, { ok: true, name: "GROOT", version: "1.0.0", features: 30 });
+      return sendJson(res, 200, { ok: true, name: "GROOT", version: "2.0.0", features: 35 });
+    }
+    if (pathname === "/api/run-js" && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, runSafeJs(body.code || ""));
+    }
+    if (pathname === "/api/ticker" && req.method === "GET") {
+      return sendJson(res, 200, await getMarketTicker());
+    }
+    if (pathname === "/api/wrapup" && req.method === "GET") {
+      return sendJson(res, 200, { reply: buildDailyWrapUp(loadStore()) });
+    }
+    if (pathname === "/api/skills" && req.method === "GET") {
+      SKILLS = await loadSkills();
+      return sendJson(res, 200, { skills: SKILLS.map((s) => ({ name: s.name, description: s.description, file: s.file })) });
+    }
+    if (pathname === "/api/backup" && req.method === "GET") {
+      const data = loadStore();
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": 'attachment; filename="groot-backup.json"' });
+      return res.end(JSON.stringify(data, null, 2));
+    }
+    if (pathname === "/api/backup/import" && req.method === "POST") {
+      const body = await readBody(req);
+      if (!body || typeof body !== "object") return sendJson(res, 400, { error: "Invalid backup JSON" });
+      saveStore({ ...loadStore(), ...body });
+      return sendJson(res, 200, { ok: true, state: await publicState(loadStore()) });
+    }
+    if (pathname === "/api/threads" && req.method === "POST") {
+      const body = await readBody(req);
+      const store = loadStore();
+      syncActiveThread(store);
+      if (body.action === "new") {
+        const id = uid();
+        store.threads.push({ id, title: String(body.title || `Chat ${store.threads.length + 1}`).slice(0, 30), history: [], createdAt: new Date().toISOString() });
+        store.activeThreadId = id;
+        store.history = [];
+      } else if (body.action === "switch" && body.id) {
+        const t = store.threads.find((x) => x.id === body.id);
+        if (t) { store.activeThreadId = t.id; store.history = t.history || []; }
+      } else if (body.action === "delete" && body.id && store.threads.length > 1) {
+        store.threads = store.threads.filter((x) => x.id !== body.id);
+        if (store.activeThreadId === body.id) {
+          store.activeThreadId = store.threads[0].id;
+          store.history = store.threads[0].history || [];
+        }
+      }
+      saveStore(store);
+      return sendJson(res, 200, { ok: true, state: await publicState(store) });
     }
     if (pathname === "/api/shutdown" && req.method === "POST") {
       stopTelegramBridge();
@@ -325,6 +409,9 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const envUpdates = {};
       if (typeof body.geminiApiKey === "string" && body.geminiApiKey.trim()) envUpdates.GEMINI_API_KEY = body.geminiApiKey.trim();
+      if (typeof body.groqApiKey === "string") envUpdates.GROQ_API_KEY = body.groqApiKey.trim();
+      if (typeof body.openrouterApiKey === "string") envUpdates.OPENROUTER_API_KEY = body.openrouterApiKey.trim();
+      if (typeof body.openaiApiKey === "string") envUpdates.OPENAI_API_KEY = body.openaiApiKey.trim();
       if (typeof body.telegramBotToken === "string") envUpdates.TELEGRAM_BOT_TOKEN = body.telegramBotToken.trim();
       if (typeof body.telegramChatId === "string") envUpdates.TELEGRAM_CHAT_ID = body.telegramChatId.trim();
       if (typeof body.gmailAddress === "string") envUpdates.GMAIL_ADDRESS = body.gmailAddress.trim();
@@ -610,7 +697,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === "/api/settings" && req.method === "POST") {
       const body = await readBody(req);
       const store = loadStore();
-      const allowed = ["userName", "city", "model", "ollamaModel", "offlineMode", "theme", "language", "persona", "voiceEnabled", "ttsProvider", "wakeWordEnabled", "proactiveAlerts", "clipboardWatch"];
+      const allowed = ["userName", "city", "provider", "model", "ollamaModel", "offlineMode", "theme", "language", "persona", "voiceEnabled", "voiceProfile", "chimePack", "ttsProvider", "wakeWordEnabled", "proactiveAlerts", "clipboardWatch"];
       for (const k of allowed) {
         if (k in body) store.settings[k] = body[k];
       }
@@ -641,7 +728,7 @@ const server = http.createServer(async (req, res) => {
 server.on("close", () => stopTelegramBridge());
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  GROOT v1.0 Personal AI Assistant is online`);
+  console.log(`\n  GROOT v2.0 Personal AI Assistant is online`);
   console.log(`  Open HUD:  http://${HOST}:${PORT}`);
   console.log(`  Cloud AI:  ${getApiKey() ? "Gemini key configured" : "Not set (use Setup Wizard or Ollama offline)"}`);
   console.log(`  Privacy:   Bound to ${HOST} only\n`);

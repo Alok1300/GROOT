@@ -1,28 +1,18 @@
-// Network-first Service Worker for GROOT (ensures UI updates always show immediately!)
-const CACHE = "groot-shell-v3";
+// Network-first Service Worker for GROOT v2.0
+const CACHE = "groot-shell-v4";
 const ASSETS = ["/", "/index.html", "/styles.css", "/app.js", "/manifest.json", "/groot-holo.jpg", "/groot.ico"];
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+self.addEventListener("activate", (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
-
-self.addEventListener("fetch", (event) => {
-  if (event.request.url.includes("/api/")) return;
-  event.respondWith(
-    fetch(event.request)
-      .then((res) => {
-        const clone = res.clone();
-        caches.open(CACHE).then((c) => c.put(event.request, clone)).catch(() => {});
-        return res;
-      })
-      .catch(() => caches.match(event.request).then((c) => c || caches.match("/")))
+self.addEventListener("fetch", (e) => {
+  if (e.request.url.includes("/api/")) return;
+  e.respondWith(
+    fetch(e.request)
+      .then((res) => { const cl = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, cl)).catch(() => {}); return res; })
+      .catch(() => caches.match(e.request).then((c) => c || caches.match("/")))
   );
 });

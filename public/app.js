@@ -1,28 +1,31 @@
-// GROOT v1.0 Holographic Command Center Frontend
+// GROOT v2.0 Holographic Command Center Frontend
 const $ = (id) => document.getElementById(id);
 const CIRC = 2 * Math.PI * 26;
 
 let state = {
   memories: [], reminders: [], timers: [], routines: [], habits: [],
   expenses: [], notes: [], clipboard: [], pomodoroSessions: [],
-  appUsage: {}, journal: [], docs: [], history: [], actions: [],
-  pendingAction: null,
+  appUsage: {}, journal: [], docs: [], skills: [], threads: [],
+  activeThreadId: "main", history: [], actions: [], pendingAction: null,
+  providers: {},
   settings: {
-    userName: "Boss", city: "Delhi", model: "gemini-flash-latest",
+    userName: "Boss", city: "Delhi", provider: "gemini", model: "auto",
     ollamaModel: "llama3.2:3b", offlineMode: false, theme: "cyan",
-    language: "en-IN", persona: "groot", voiceEnabled: true, ttsProvider: "browser",
-    wakeWordEnabled: false, proactiveAlerts: true, clipboardWatch: false, setupCompleted: false,
+    language: "en-IN", persona: "groot", voiceEnabled: true, voiceProfile: "calm",
+    chimePack: "cyber", ttsProvider: "browser", wakeWordEnabled: false,
+    proactiveAlerts: true, clipboardWatch: false, setupCompleted: false,
   },
   ollama: { running: false, models: [] },
   battery: { available: false },
   autoStart: { supported: false, enabled: false },
   channels: { telegram: {}, gmail: {} },
-  availableModels: ["gemini-flash-latest", "gemini-pro-latest", "gemini-3.5-flash-lite"],
+  availableModels: ["auto", "gemini-flash-latest", "gemini-pro-latest", "gemini-3.5-flash-lite"],
   keyConfigured: false,
 };
 
 let orbMode = "idle";
 let recognition = null, isRecording = false, wakeRecognition = null, camStream = null, activeAudio = null;
+let ambientNode = null, ambientCtx = null;
 const cpuHist = Array(20).fill(15);
 const ramHist = Array(20).fill(45);
 
@@ -48,63 +51,128 @@ function setOrbMode(mode) {
   const stage = $("orbClickArea");
   stage.classList.remove("listening", "thinking", "speaking");
   if (mode !== "idle") stage.classList.add(mode);
-  $("statusBadge").textContent = mode === "idle" ? (state.settings.offlineMode ? "OFFLINE" : "ONLINE") : mode.toUpperCase();
+  $("statusBadge").textContent = mode === "idle" ? (state.settings.offlineMode ? "OFFLINE" : "v2.0") : mode.toUpperCase();
 }
 
-// --- Live Telemetry Gauges & Sparklines ---
-function setGauge(circleId, valId, pct, labelOverride = null) {
-  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-  const el = $(circleId);
-  if (el) el.style.strokeDashoffset = String(CIRC * (1 - clamped / 100));
-  if ($(valId)) $(valId).textContent = labelOverride ?? `${clamped}%`;
+// --- Live Gauges, Sparklines, NET Ping & Market Ticker ---
+function setGauge(cId, vId, pct, override = null) {
+  const cl = Math.max(0, Math.min(100, Number(pct) || 0));
+  if ($(cId)) $(cId).style.strokeDashoffset = String(CIRC * (1 - cl / 100));
+  if ($(vId)) $(vId).textContent = override ?? `${cl}%`;
 }
-
-function toSparkPoints(arr) {
+function toSpark(arr) {
   return arr.map((v, i) => `${((i / (arr.length - 1)) * 120).toFixed(1)},${(24 - (Math.min(100, Math.max(0, v)) / 100) * 20).toFixed(1)}`).join(" ");
 }
-
 async function pollMetrics() {
   try {
-    const res = await fetch("/api/metrics");
-    if (!res.ok) return;
-    const m = await res.json();
+    const r = await fetch("/api/metrics");
+    if (!r.ok) return;
+    const m = await r.json();
     setGauge("gCpu", "vCpu", m.cpu);
     setGauge("gRam", "vRam", m.ram);
     setGauge("gDisk", "vDisk", m.disk);
     setGauge("gBat", "vBat", m.battery?.available ? m.battery.percent : 100, m.battery?.available ? `${m.battery.percent}%` : "AC");
-    $("overviewSub").textContent = `${m.hostname} · ${m.ramUsedGb}/${m.ramTotalGb} GB RAM · Up ${m.uptimeHrs}h`;
+    $("overviewSub").textContent = `${m.hostname} · ${m.ramUsedGb}/${m.ramTotalGb} GB · Up ${m.uptimeHrs}h`;
+    $("tickNet").textContent = m.net?.online ? `NET ${m.net.ms}ms` : "NET OFFLINE";
     $("mCpu").textContent = `${m.cpu}%`;
     $("mRam").textContent = `${m.ram}%`;
-    cpuHist.push(m.cpu); cpuHist.shift();
-    ramHist.push(m.ram); ramHist.shift();
-    $("sparkCpu").setAttribute("points", toSparkPoints(cpuHist));
-    $("sparkRam").setAttribute("points", toSparkPoints(ramHist));
-    $("procList").innerHTML = (m.processes || []).slice(0, 5)
-      .map((p) => `<div class="proc-row"><span>${escapeHtml(p.Name)}</span><span>${p.RAM} MB</span></div>`).join("");
+    cpuHist.push(m.cpu); cpuHist.shift(); ramHist.push(m.ram); ramHist.shift();
+    $("sparkCpu").setAttribute("points", toSpark(cpuHist));
+    $("sparkRam").setAttribute("points", toSpark(ramHist));
+    $("procList").innerHTML = (m.processes || []).slice(0, 5).map((p) => `<div class="proc-row"><span>${escapeHtml(p.Name)}</span><span>${p.RAM} MB</span></div>`).join("");
   } catch {}
   $("teleClock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  $("teleBrain").textContent = state.settings.offlineMode ? "OLLAMA" : (state.keyConfigured ? "GEMINI" : "LOCAL");
+  $("teleBrain").textContent = state.settings.offlineMode ? "OLLAMA" : (state.settings.provider || "gemini").toUpperCase();
   $("teleTimers").textContent = String((state.timers || []).filter((t) => !t.done).length);
 }
+async function pollTicker() {
+  try {
+    const t = await (await fetch("/api/ticker")).json();
+    if (t.usdInr) $("tickFx").textContent = `USD/INR ${t.usdInr}`;
+    if (t.btcUsd) $("tickBtc").textContent = `BTC $${t.btcUsd}`;
+  } catch {}
+}
 setInterval(pollMetrics, 3000);
+setInterval(pollTicker, 300000);
 
-// --- Audio Alerts & TTS ---
+// --- Chime Packs (#10) & Ambient Focus Sound (#32) ---
 function playChime() {
   try {
+    const pack = state.settings.chimePack || "cyber";
+    if (pack === "minimal") return;
     const ac = new (window.AudioContext || window.webkitAudioContext)();
     const osc = ac.createOscillator(), g = ac.createGain();
     osc.connect(g); g.connect(ac.destination);
-    osc.frequency.value = 660; g.gain.value = 0.08;
+    const presets = {
+      cyber: [580, 880, "sine", 0.07],
+      soft: [440, 554, "triangle", 0.05],
+      jarvis: [523, 784, "sine", 0.06],
+    };
+    const [f1, f2, type, vol] = presets[pack] || presets.cyber;
+    osc.type = type; osc.frequency.value = f1; g.gain.value = vol;
     osc.start();
-    setTimeout(() => { osc.frequency.value = 880; }, 140);
-    setTimeout(() => { osc.stop(); ac.close(); }, 340);
+    setTimeout(() => { osc.frequency.value = f2; }, 120);
+    setTimeout(() => { osc.stop(); ac.close(); }, 300);
   } catch {}
 }
+function toggleAmbient() {
+  if (ambientNode) {
+    try { ambientNode.stop(); ambientCtx.close(); } catch {}
+    ambientNode = null; ambientCtx = null;
+    $("ambientBtn").classList.remove("active");
+    showToast("Focus audio paused");
+    return;
+  }
+  ambientCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const bufSize = ambientCtx.sampleRate * 2;
+  const buf = ambientCtx.createBuffer(1, bufSize, ambientCtx.sampleRate);
+  const out = buf.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < bufSize; i++) {
+    const white = Math.random() * 2 - 1;
+    out[i] = (last + 0.02 * white) / 1.02;
+    last = out[i]; out[i] *= 0.25;
+  }
+  ambientNode = ambientCtx.createBufferSource();
+  ambientNode.buffer = buf; ambientNode.loop = true;
+  const gain = ambientCtx.createGain(); gain.gain.value = 0.25;
+  ambientNode.connect(gain); gain.connect(ambientCtx.destination);
+  ambientNode.start();
+  $("ambientBtn").classList.add("active");
+  showToast("Focus Brown-Noise ON");
+}
+
 function showToast(text) {
   const el = $("alertToast"); el.textContent = text; el.classList.remove("hidden");
   playChime();
   if ("Notification" in window && Notification.permission === "granted") new Notification("GROOT", { body: text });
-  setTimeout(() => el.classList.add("hidden"), 5500);
+  setTimeout(() => el.classList.add("hidden"), 4500);
+}
+
+// --- Smooth, Natural, Consistent AI Voice (#2) ---
+function cleanSpeechText(text) {
+  return String(text || "")
+    .replace(/```[\s\S]*?```/g, " code snippet ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/https?:\/\/\S+/g, "link")
+    .replace(/[*_#>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 600);
+}
+function pickBestNeuralVoice() {
+  const voices = window.speechSynthesis?.getVoices?.() || [];
+  if (!voices.length) return null;
+  const lang = state.settings.language === "hinglish" ? "en-IN" : (state.settings.language || "en-IN");
+  const preferred = [
+    /aria online.*natural/i, /neerja online.*natural/i, /jenny online.*natural/i,
+    /ryan online.*natural/i, /guy online.*natural/i, /natural/i, /neural/i, /google/i,
+  ];
+  for (const rx of preferred) {
+    const match = voices.find((v) => rx.test(v.name) && v.lang.startsWith(lang.slice(0, 2)));
+    if (match) return match;
+  }
+  return voices.find((v) => v.lang === lang) || voices.find((v) => v.lang.startsWith("en")) || voices[0];
 }
 function stopSpeaking() {
   window.speechSynthesis?.cancel();
@@ -125,10 +193,16 @@ function pcmToWavUrl(base64, rate = 24000) {
 async function speak(text) {
   if (!state.settings.voiceEnabled) return;
   stopSpeaking();
-  const clean = String(text).replace(/```[\s\S]*?```/g, "code block").replace(/https?:\/\/\S+/g, "link").replace(/[*_`#]/g, "").slice(0, 500);
+  const clean = cleanSpeechText(text);
+  if (!clean) return;
+
   if (state.settings.ttsProvider === "gemini" && !state.settings.offlineMode && state.keyConfigured) {
     try {
-      const r = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: clean }) });
+      const voiceMap = { calm: "Kore", warm: "Aoede", deep: "Charon", cyber: "Fenrir" };
+      const r = await fetch("/api/tts", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: clean, voiceName: voiceMap[state.settings.voiceProfile] || "Kore" }),
+      });
       if (r.ok) {
         const audio = await r.json();
         const url = pcmToWavUrl(audio.data);
@@ -140,10 +214,19 @@ async function speak(text) {
       }
     } catch {}
   }
+
   if (!("speechSynthesis" in window)) return;
+  const profiles = {
+    calm: { rate: 0.98, pitch: 0.95 },
+    warm: { rate: 1.02, pitch: 1.03 },
+    deep: { rate: 0.94, pitch: 0.82 },
+    cyber: { rate: 1.08, pitch: 0.9 },
+  };
+  const cfg = profiles[state.settings.voiceProfile] || profiles.calm;
+  const bestVoice = pickBestNeuralVoice();
   const u = new SpeechSynthesisUtterance(clean);
-  u.lang = state.settings.language === "hinglish" ? "en-IN" : (state.settings.language || "en-IN");
-  u.rate = 1.04; u.pitch = 0.94;
+  if (bestVoice) u.voice = bestVoice;
+  u.rate = cfg.rate; u.pitch = cfg.pitch;
   u.onstart = () => { setOrbMode("speaking"); $("stopSpeakBtn").classList.remove("hidden"); };
   u.onend = () => stopSpeaking();
   u.onerror = () => stopSpeaking();
@@ -151,26 +234,35 @@ async function speak(text) {
 }
 
 // --- Renderers ---
+function renderThreads() {
+  const bar = $("threadBar");
+  const chips = (state.threads || []).slice(0, 5).map((t) =>
+    `<button class="thread-chip ${t.id === state.activeThreadId ? "active" : ""}" onclick="switchThread('${t.id}')">${escapeHtml(t.title)}</button>`
+  );
+  chips.push(`<button class="thread-chip" onclick="newThread()">+ New</button>`);
+  bar.innerHTML = chips.join("");
+}
+
 function renderLogs() {
   const rows = (state.actions || []).slice(0, 12).map((a) => {
     const t = new Date(a.time).toLocaleTimeString([], { hour12: false });
     const cls = a.status === "error" || a.status === "blocked" ? "t-warn" : "t-info";
     return `<div class="log-row">${t} <span class="${cls}">[${escapeHtml(a.status.toUpperCase())}]</span> ${escapeHtml(a.tool)}: ${escapeHtml(String(a.result).slice(0, 48))}</div>`;
   });
-  $("logsList").innerHTML = rows.length ? rows.join("") : `<div class="log-row"><span class="t-info">[INFO]</span> GROOT systems online &amp; ready</div>`;
+  $("logsList").innerHTML = rows.length ? rows.join("") : `<div class="log-row"><span class="t-info">[INFO]</span> GROOT v2.0 online</div>`;
 }
 
 function renderMessages(streamingText = null) {
   const box = $("messages");
   if (!state.history.length && streamingText === null) {
-    box.innerHTML = `<div class="msg assistant"><div class="msg-meta">GROOT · online</div><div class="msg-text">Hello! I am <strong>GROOT</strong>, your personal AI Command Center.<br/>• True Gemini token streaming active<br/>• Local Ollama offline fallback ready<br/>• Live system gauges &amp; terminal online</div></div>`;
+    box.innerHTML = `<div class="msg assistant"><div class="msg-meta">GROOT v2.0 · ready</div><div class="msg-text">Hello! I am <strong>GROOT v2.0</strong>.<br/>• Smart Auto Model Router active<br/>• Press <code>Ctrl+K</code> for Command Palette<br/>• Drop any file here to analyze<br/>• Smooth Neural Voice enabled</div></div>`;
     return;
   }
-  const items = state.history.map((m, idx) => {
+  const items = state.history.map((m, i) => {
     const time = m.time ? new Date(m.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
     const meta = m.role === "user" ? `You · ${time}` : `GROOT · ${m.meta || state.settings.model} · ${time}`;
     const pills = (m.tools || []).map((t) => `<span class="tool-pill">${escapeHtml(t.name)}</span>`).join("");
-    const acts = m.role === "assistant" ? `<div class="msg-actions"><button class="msg-act-btn" onclick="copyMsg(${idx})">Copy</button><button class="msg-act-btn" onclick="speakMsg(${idx})">Speak</button></div>` : "";
+    const acts = m.role === "assistant" ? `<div class="msg-actions"><button class="msg-act-btn" onclick="copyMsg(${i})">Copy</button><button class="msg-act-btn" onclick="speakMsg(${i})">Speak</button></div>` : "";
     return `<div class="msg ${m.role === "user" ? "user" : "assistant"}">
       <div class="msg-meta">${escapeHtml(meta)}</div>
       <div class="msg-text">${m.role === "user" ? escapeHtml(m.text) : renderMarkdown(m.text)}</div>
@@ -196,19 +288,18 @@ function renderDrawer() {
   $("voiceToggle").textContent = `Voice: ${state.settings.voiceEnabled ? "ON" : "OFF"}`;
   $("voiceToggle").classList.toggle("active", Boolean(state.settings.voiceEnabled));
   setOrbMode(orbMode);
+  renderThreads();
   renderLogs();
 
   const activeTimers = (state.timers || []).filter((t) => !t.done);
   $("tab-routines").innerHTML = `
     <div class="section-title">Quick Timers</div>
-    <div class="inline-form">
-      <input id="timerMins" type="number" min="1" value="5" style="width:70px" />
-      <input id="timerLabel" type="text" placeholder="Label" />
-      <button class="mini-btn" onclick="startQuickTimer()">Start</button>
-    </div>
+    <div class="inline-form"><input id="timerMins" type="number" min="1" value="5" style="width:70px" /><input id="timerLabel" type="text" placeholder="Label" /><button class="mini-btn" onclick="startQuickTimer()">Start</button></div>
     ${activeTimers.map((t) => `<div class="list-item"><div><strong>${escapeHtml(t.label)}</strong><small>${Math.max(0, Math.round((t.endAt - Date.now()) / 1000))}s left</small></div><button class="mini-btn" onclick="deleteTimer('${t.id}')">Cancel</button></div>`).join("") || '<div class="empty-note">No active timers.</div>'}
     <div class="section-title">Routines / Macros</div>
     ${state.routines.map((r) => `<div class="list-item"><div><strong>${escapeHtml(r.name)}</strong><small>Say "${escapeHtml(r.trigger)}"</small></div><button class="mini-btn" onclick="runRoutine('${escapeHtml(r.name)}')">Run</button></div>`).join("")}
+    <div class="section-title">Loaded Skills (${(state.skills || []).length})</div>
+    ${(state.skills || []).map((s) => `<div class="list-item"><div><strong>${escapeHtml(s.name)}</strong><small>${escapeHtml(s.description)}</small></div></div>`).join("") || '<div class="empty-note">Drop .mjs files into groot/skills/</div>'}
   `;
   $("tab-memory").innerHTML = `
     <div class="section-title">Memories <button class="mini-btn" onclick="consolidateMem()">Consolidate</button></div>
@@ -231,6 +322,10 @@ function renderDrawer() {
     ${state.clipboard.slice(0, 5).map((c) => `<div class="list-item"><small>${escapeHtml(c.text.slice(0, 120))}</small></div>`).join("") || '<div class="empty-note">Empty.</div>'}
   `;
   $("tab-tools").innerHTML = `
+    <div class="section-title">Live JS Code Runner</div>
+    <textarea id="codeInput" class="box-input" rows="3" style="font-family:monospace">console.log("Hi from GROOT!");\n[1,2,3,4].reduce((a,b)=>a+b,0)</textarea>
+    <div class="inline-form"><button class="mini-btn" onclick="runJsSandbox()">▶ Run JS</button><button class="mini-btn" onclick="navigator.clipboard?.writeText($('codeInput').value)">Copy</button></div>
+    <div id="codeOut" class="output-box hidden"></div>
     <div class="section-title">Local Docs RAG (${state.docs.length} file(s))</div>
     <div class="inline-form"><input id="ragQuery" type="text" placeholder="Search groot/docs/" /><button class="mini-btn" onclick="runRagSearch()">Search</button></div>
     <div id="ragOut" class="output-box hidden"></div>
@@ -246,8 +341,11 @@ function renderDrawer() {
 
   $("setUserName").value = state.settings.userName || "Boss";
   $("setCity").value = state.settings.city || "Delhi";
+  $("setProvider").value = state.settings.provider || "gemini";
   $("setLang").value = state.settings.language || "en-IN";
   $("setPersona").value = state.settings.persona || "groot";
+  $("setVoiceProfile").value = state.settings.voiceProfile || "calm";
+  $("setChime").value = state.settings.chimePack || "cyber";
   $("setTts").value = state.settings.ttsProvider || "browser";
   $("chkProactive").checked = Boolean(state.settings.proactiveAlerts);
   $("chkClipboard").checked = Boolean(state.settings.clipboardWatch);
@@ -256,17 +354,48 @@ function renderDrawer() {
   const oModels = state.ollama?.models?.length ? state.ollama.models : ["llama3.2:3b"];
   $("setOllamaModel").innerHTML = oModels.map((m) => `<option value="${m}" ${m === state.settings.ollamaModel ? "selected" : ""}>${m}</option>`).join("");
   $("ollamaStatus").textContent = state.ollama?.running ? `Ollama ONLINE (${state.ollama.models.length} model(s))` : "Ollama offline";
-  $("keyStatus").textContent = state.keyConfigured ? "Gemini API key configured (.env)" : "No Gemini key set";
-  $("channelStatus").textContent = `Telegram: ${state.channels?.telegram?.configured ? "Connected" : "Off"} · Gmail: ${state.channels?.gmail?.configured ? "Set" : "Off"}`;
+  $("keyStatus").textContent = `Keys — Gemini:${state.providers?.gemini ? "✓" : "✗"} Groq:${state.providers?.groq ? "✓" : "✗"} OpenRouter:${state.providers?.openrouter ? "✓" : "✗"} OpenAI:${state.providers?.openai ? "✓" : "✗"}`;
 }
+
+// --- Command Palette (Ctrl+K) ---
+const PALETTE_ITEMS = [
+  { label: "Morning Brief", hint: "Alt+B", fn: () => $("btnBrief").click() },
+  { label: "Daily End-of-Day Wrap-Up", hint: "Summary", fn: () => $("btnWrap").click() },
+  { label: "Read Screen (Vision)", hint: "Alt+S", fn: () => $("btnScreen").click() },
+  { label: "Camera Vision", hint: "Webcam", fn: () => $("btnCamera").click() },
+  { label: "Push-to-Talk Voice", hint: "Alt+M", fn: () => startPushToTalk() },
+  { label: "Toggle Offline / Auto Mode", hint: "Ollama", fn: () => $("offlineToggle").click() },
+  { label: "Toggle Focus Ambient Audio", hint: "Brown Noise", fn: () => toggleAmbient() },
+  { label: "Cycle Hologram Theme", hint: "7 Colors", fn: () => $("themeCycleBtn").click() },
+  { label: "Open Control Center", hint: "Drawer", fn: () => $("drawer").classList.remove("hidden") },
+  { label: "New Chat Thread", hint: "Multi-Chat", fn: () => window.newThread() },
+  { label: "Flip a Coin (Skill)", hint: "Plugin", fn: () => sendMessage("flip a coin") },
+  { label: "Start 25-min Pomodoro", hint: "Focus", fn: () => sendMessage("start a 25 minute focus session") },
+  { label: "Power Off GROOT", hint: "Shutdown", fn: () => $("powerBtn").click() },
+];
+function openPalette() {
+  $("paletteModal").classList.remove("hidden");
+  $("paletteInput").value = "";
+  renderPalette("");
+  setTimeout(() => $("paletteInput").focus(), 30);
+}
+function renderPalette(q) {
+  const ql = q.toLowerCase();
+  const hits = PALETTE_ITEMS.filter((i) => i.label.toLowerCase().includes(ql) || i.hint.toLowerCase().includes(ql));
+  $("paletteList").innerHTML = hits.map((i, idx) => `<div class="palette-item" data-pidx="${idx}"><span>${escapeHtml(i.label)}</span><small>${escapeHtml(i.hint)}</small></div>`).join("");
+  $("paletteList").querySelectorAll(".palette-item").forEach((el) => {
+    el.addEventListener("click", () => { $("paletteModal").classList.add("hidden"); hits[Number(el.dataset.pidx)].fn(); });
+  });
+}
+$("paletteInput").addEventListener("input", (e) => renderPalette(e.target.value));
+$("paletteBtn").addEventListener("click", openPalette);
 
 // --- API ---
 async function fetchState() {
   state = await (await fetch("/api/state")).json();
-  renderMessages(); renderApproval(); renderDrawer(); pollMetrics();
+  renderMessages(); renderApproval(); renderDrawer(); pollMetrics(); pollTicker();
   if (!state.settings.setupCompleted && !state.keyConfigured && !state.ollama?.models?.length) $("setupModal").classList.remove("hidden");
 }
-
 async function sendMessage(text) {
   const clean = String(text || "").trim();
   if (!clean) return;
@@ -299,27 +428,45 @@ async function sendMessage(text) {
     if (orbMode === "thinking") setOrbMode("idle");
   }
 }
-
 async function saveSettings(patch = {}) {
   const d = await (await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) })).json();
   if (d.state) { state = d.state; renderDrawer(); }
 }
 
-// --- Terminal ---
-$("termForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const cmd = $("termInput").value.trim(); if (!cmd) return;
-  $("termInput").value = "";
-  const out = $("termOut");
-  if (cmd.toLowerCase() === "clear") { out.textContent = "groot@windows:~$ "; return; }
-  const d = await (await fetch("/api/terminal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd }) })).json();
-  out.textContent += `\ngroot@windows:~$ ${cmd}\n${d.output}`;
-  out.scrollTop = out.scrollHeight;
+// --- Drag-and-Drop File Analysis (#16) ---
+const dropZone = $("chatDropZone"), dropOverlay = $("dropOverlay");
+dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropOverlay.classList.remove("hidden"); });
+dropZone.addEventListener("dragleave", (e) => { if (e.target === dropZone) dropOverlay.classList.add("hidden"); });
+dropZone.addEventListener("drop", async (e) => {
+  e.preventDefault(); dropOverlay.classList.add("hidden");
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  if (file.type.startsWith("image/")) {
+    const reader = new FileReader();
+    reader.onload = async () => {
+      setOrbMode("thinking");
+      const r = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ imageBase64: reader.result, mimeType: file.type, question: `Analyze this dropped image (${file.name}).` }) });
+      const d = await r.json(); if (d.state) { state = d.state; renderMessages(); speak(d.reply); } setOrbMode("idle");
+    };
+    reader.readAsDataURL(file);
+  } else {
+    const text = (await file.text()).slice(0, 4500);
+    sendMessage(`Analyze this file "${file.name}":\n\n${text}`);
+  }
 });
 
 // --- Global Handlers ---
+window.switchThread = async (id) => { state = (await (await fetch("/api/threads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "switch", id }) })).json()).state; renderMessages(); renderDrawer(); };
+window.newThread = async () => { const title = prompt("New chat name:", `Chat ${state.threads.length + 1}`); if (!title) return; state = (await (await fetch("/api/threads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "new", title }) })).json()).state; renderMessages(); renderDrawer(); };
 window.copyMsg = (i) => { const m = state.history[i]; if (m) navigator.clipboard?.writeText(m.text).then(() => showToast("Copied!")); };
 window.speakMsg = (i) => { const m = state.history[i]; if (m) speak(m.text); };
+window.runJsSandbox = async () => {
+  const out = $("codeOut"); out.classList.remove("hidden");
+  try {
+    const d = await (await fetch("/api/run-js", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: $("codeInput").value }) })).json();
+    out.textContent = [...(d.logs || []), d.result ? `=> ${d.result}` : ""].filter(Boolean).join("\n") || "(no output)";
+  } catch (e) { out.textContent = `Error: ${e.message}`; }
+};
 window.startQuickTimer = async () => { await fetch("/api/timers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ minutes: Number($("timerMins").value) || 5, label: $("timerLabel").value || "Timer" }) }); fetchState(); };
 window.deleteTimer = async (id) => { await fetch(`/api/timers?id=${id}`, { method: "DELETE" }); fetchState(); };
 window.runRoutine = async (name) => { const d = await (await fetch("/api/routines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "run", name }) })).json(); state = d.state; renderMessages(); renderDrawer(); speak(d.reply); };
@@ -334,27 +481,24 @@ window.deleteExpense = async (id) => { await fetch("/api/expenses", { method: "P
 window.snapClipboard = async () => { await fetch("/api/clipboard/snapshot", { method: "POST" }); fetchState(); };
 window.runRagSearch = async () => { const d = await (await fetch("/api/docs/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: $("ragQuery").value }) })).json(); $("ragOut").textContent = d.result; $("ragOut").classList.remove("hidden"); };
 window.runWriter = async () => {
-  const out = $("writerOut");
-  out.textContent = "Drafting..."; out.classList.remove("hidden");
-  try {
-    const res = await fetch("/api/writer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: $("writerInput").value, tone: $("writerTone").value }) });
-    const d = await res.json();
-    out.textContent = d.draft || d.error || "No draft returned.";
-  } catch (err) { out.textContent = `Error: ${err.message}`; }
+  const out = $("writerOut"); out.textContent = "Drafting..."; out.classList.remove("hidden");
+  try { const d = await (await fetch("/api/writer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: $("writerInput").value, tone: $("writerTone").value }) })).json(); out.textContent = d.draft || d.error; } catch (e) { out.textContent = `Error: ${e.message}`; }
 };
-
-// Make panel header minimize/collapse icons actually work
-document.querySelectorAll(".panel-head .panel-dots").forEach((dots) => {
-  dots.style.cursor = "pointer";
-  dots.title = "Collapse / expand panel";
-  dots.addEventListener("click", () => {
-    const panel = dots.closest(".panel");
-    if (!panel) return;
-    panel.classList.toggle("collapsed");
-  });
-});
 window.loadInspector = async () => { const d = await (await fetch("/api/inspector")).json(); $("inspectorOut").textContent = `PROCESSES:\n${d.processes}\n\nSTARTUP:\n${d.startup}`; $("inspectorOut").classList.remove("hidden"); };
 window.runPilotInspect = async () => { const d = await (await fetch("/api/pilot")).json(); $("inspectorOut").textContent = d.message; $("inspectorOut").classList.remove("hidden"); };
+
+// --- Terminal & Panel Collapse ---
+$("termForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); const cmd = $("termInput").value.trim(); if (!cmd) return; $("termInput").value = "";
+  const out = $("termOut");
+  if (cmd.toLowerCase() === "clear") { out.textContent = "groot@windows:~$ "; return; }
+  const d = await (await fetch("/api/terminal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd }) })).json();
+  out.textContent += `\ngroot@windows:~$ ${cmd}\n${d.output}`; out.scrollTop = out.scrollHeight;
+});
+document.querySelectorAll(".panel-head .panel-dots").forEach((dots) => {
+  dots.style.cursor = "pointer";
+  dots.addEventListener("click", () => dots.closest(".panel")?.classList.toggle("collapsed"));
+});
 
 // --- Voice ---
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -382,25 +526,28 @@ function toggleWakeWord() {
   wakeRecognition.start(); $("wakeToggle").textContent = "Wake: ON"; $("wakeToggle").classList.add("active");
 }
 
+// --- Custom Keyboard Shortcuts (#7) ---
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
+  else if (e.altKey && e.key.toLowerCase() === "m") { e.preventDefault(); startPushToTalk(); }
+  else if (e.altKey && e.key.toLowerCase() === "b") { e.preventDefault(); $("btnBrief").click(); }
+  else if (e.altKey && e.key.toLowerCase() === "s") { e.preventDefault(); $("btnScreen").click(); }
+  else if (e.key === "Escape") {
+    $("paletteModal").classList.add("hidden");
+    $("drawer").classList.add("hidden");
+  }
+});
+
 // --- Events ---
 const THEMES = ["cyan", "groot", "violet", "red", "gold", "rose", "ice"];
 $("themeCycleBtn").addEventListener("click", () => saveSettings({ theme: THEMES[(THEMES.indexOf(state.settings.theme || "cyan") + 1) % THEMES.length] }));
-$("fullscreenBtn").addEventListener("click", () => {
-  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
-  else document.exitFullscreen?.();
-});
+$("ambientBtn").addEventListener("click", toggleAmbient);
+$("fullscreenBtn").addEventListener("click", () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); else document.exitFullscreen?.(); });
 $("powerBtn").addEventListener("click", async () => {
   stopSpeaking();
-  if (wakeRecognition) { wakeRecognition.onend = null; wakeRecognition.stop(); wakeRecognition = null; }
-  if (recognition) { try { recognition.stop(); } catch {} }
-  camStream?.getTracks().forEach((t) => t.stop());
+  if (wakeRecognition) { wakeRecognition.onend = null; wakeRecognition.stop(); }
   try { await fetch("/api/shutdown", { method: "POST" }); } catch {}
-  document.body.innerHTML = `<div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#04070f;color:#eaf6ff;font-family:'Segoe UI',system-ui,sans-serif;text-align:center;padding:24px;">
-    <div style="font-size:2.4rem;color:#ef4444;">⏻</div>
-    <h1 style="letter-spacing:0.24em;font-size:1.3rem;">GROOT OFFLINE</h1>
-    <p style="color:#7ea0be;font-size:0.9rem;max-width:360px;">The background assistant and server have been completely turned off. You can close this window safely.</p>
-    <p style="color:#7ea0be;font-size:0.8rem;">To turn it back ON, double-click <strong>GROOT</strong> on your Desktop or run <strong>Start GROOT.cmd</strong>.</p>
-  </div>`;
+  document.body.innerHTML = `<div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#04070f;color:#eaf6ff;font-family:'Segoe UI',sans-serif;text-align:center;"><div style="font-size:2.4rem;color:#ef4444;">⏻</div><h1 style="letter-spacing:0.24em;">GROOT OFFLINE</h1><p style="color:#7ea0be;">Server stopped cleanly. Double-click <strong>GROOT</strong> on Desktop to turn back ON.</p></div>`;
   setTimeout(() => { try { window.close(); } catch {} }, 600);
 });
 $("chatForm").addEventListener("submit", (e) => { e.preventDefault(); sendMessage($("chatInput").value); });
@@ -413,17 +560,40 @@ $("voiceToggle").addEventListener("click", () => saveSettings({ voiceEnabled: !s
 $("drawerToggle").addEventListener("click", () => $("drawer").classList.toggle("hidden"));
 $("closeDrawer").addEventListener("click", () => $("drawer").classList.add("hidden"));
 $("btnBrief").addEventListener("click", async () => { setOrbMode("thinking"); const d = await (await fetch("/api/brief")).json(); state = d.state; state.history.push({ role: "assistant", text: d.reply, time: new Date().toISOString(), meta: "morning-brief" }); renderMessages(); renderDrawer(); speak(d.reply); });
+$("btnWrap").addEventListener("click", async () => { const d = await (await fetch("/api/wrapup")).json(); state.history.push({ role: "assistant", text: d.reply, time: new Date().toISOString(), meta: "wrap-up" }); renderMessages(); speak(d.reply); });
 $("btnScreen").addEventListener("click", async () => { setOrbMode("thinking"); try { const r = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "screen", question: "Describe what is on my screen concisely." }) }); const d = await r.json(); if (!r.ok) throw new Error(d.error); state = d.state; renderMessages(); speak(d.reply); } catch (e) { showToast(e.message); } setOrbMode("idle"); });
 $("btnCamera").addEventListener("click", async () => { try { camStream = await navigator.mediaDevices.getUserMedia({ video: true }); $("camVideo").srcObject = camStream; $("cameraModal").classList.remove("hidden"); } catch (e) { showToast(e.message); } });
 $("camClose").addEventListener("click", () => { camStream?.getTracks().forEach((t) => t.stop()); camStream = null; $("cameraModal").classList.add("hidden"); });
 $("camSnap").addEventListener("click", async () => { const v = $("camVideo"), c = document.createElement("canvas"); c.width = v.videoWidth || 640; c.height = v.videoHeight || 480; c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); const b64 = c.toDataURL("image/jpeg", 0.8), q = $("camQuestion").value.trim() || "What do you see?"; $("camClose").click(); setOrbMode("thinking"); try { const r = await fetch("/api/vision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ imageBase64: b64, question: q }) }); const d = await r.json(); if (!r.ok) throw new Error(d.error); state = d.state; renderMessages(); speak(d.reply); } catch (e) { showToast(e.message); } setOrbMode("idle"); });
 $("openWizardBtn").addEventListener("click", () => $("setupModal").classList.remove("hidden"));
 $("wizSkip").addEventListener("click", async () => { state = (await (await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ offlineMode: true, userName: $("wizName").value || "Boss" }) })).json()).state; renderDrawer(); $("setupModal").classList.add("hidden"); });
-$("wizSave").addEventListener("click", async () => { state = (await (await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userName: $("wizName").value.trim() || "Boss", city: $("wizCity").value.trim() || "Delhi", geminiApiKey: $("wizKey").value.trim(), language: $("wizLang").value, persona: $("wizPersona").value, telegramBotToken: $("wizTgToken").value.trim(), telegramChatId: $("wizTgChat").value.trim(), gmailAddress: $("wizGmail").value.trim(), gmailAppPassword: $("wizGmailPass").value.trim(), offlineMode: false }) })).json()).state; renderDrawer(); $("setupModal").classList.add("hidden"); showToast("Saved!"); });
-document.querySelectorAll(".sc-btn[data-prompt]").forEach((b) => b.addEventListener("click", () => sendMessage(b.dataset.prompt)));
+$("wizSave").addEventListener("click", async () => {
+  state = (await (await fetch("/api/setup", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      userName: $("wizName").value.trim() || "Boss", city: $("wizCity").value.trim() || "Delhi",
+      geminiApiKey: $("wizKey").value.trim(), groqApiKey: $("wizGroq").value.trim(),
+      openrouterApiKey: $("wizOr").value.trim(), openaiApiKey: $("wizOai").value.trim(),
+      telegramBotToken: $("wizTgToken").value.trim(), telegramChatId: $("wizTgChat").value.trim(),
+      gmailAddress: $("wizGmail").value.trim(), gmailAppPassword: $("wizGmailPass").value.trim(),
+      offlineMode: false,
+    }),
+  })).json()).state;
+  renderDrawer(); $("setupModal").classList.add("hidden"); showToast("Saved!");
+});
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => { document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active")); document.querySelectorAll(".tab-pane").forEach((x) => x.classList.remove("active")); t.classList.add("active"); $(`tab-${t.dataset.tab}`).classList.add("active"); }));
 document.querySelectorAll("[data-set-theme]").forEach((b) => b.addEventListener("click", () => saveSettings({ theme: b.dataset.setTheme })));
-$("saveSettingsBtn").addEventListener("click", async () => { await saveSettings({ userName: $("setUserName").value.trim() || "Boss", city: $("setCity").value.trim() || "Delhi", language: $("setLang").value, persona: $("setPersona").value, model: $("setModel").value, ollamaModel: $("setOllamaModel").value, ttsProvider: $("setTts").value, proactiveAlerts: $("chkProactive").checked, clipboardWatch: $("chkClipboard").checked }); await fetch("/api/autostart", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enable: $("chkAutostart").checked }) }); showToast("Settings saved!"); });
+$("saveSettingsBtn").addEventListener("click", async () => {
+  await saveSettings({
+    userName: $("setUserName").value.trim() || "Boss", city: $("setCity").value.trim() || "Delhi",
+    provider: $("setProvider").value, model: $("setModel").value, ollamaModel: $("setOllamaModel").value,
+    language: $("setLang").value, persona: $("setPersona").value, voiceProfile: $("setVoiceProfile").value,
+    chimePack: $("setChime").value, ttsProvider: $("setTts").value,
+    proactiveAlerts: $("chkProactive").checked, clipboardWatch: $("chkClipboard").checked,
+  });
+  await fetch("/api/autostart", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enable: $("chkAutostart").checked }) });
+  showToast("Settings saved!");
+});
 $("clearHistoryBtn").addEventListener("click", async () => { await fetch("/api/history", { method: "DELETE" }); fetchState(); });
 $("approveBtn").addEventListener("click", async () => { const d = await (await fetch("/api/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approve: true }) })).json(); state = d.state; renderMessages(); renderApproval(); renderDrawer(); speak(d.reply); });
 $("cancelBtn").addEventListener("click", async () => { const d = await (await fetch("/api/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approve: false }) })).json(); state = d.state; renderMessages(); renderApproval(); renderDrawer(); });

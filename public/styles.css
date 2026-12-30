@@ -154,7 +154,7 @@ html, body {
   filter: blur(22px); pointer-events: none; transition: transform 0.3s ease;
 }
 .holo-img {
-  position: relative; z-index: 2; max-width: 100%; max-height: 82%; object-fit: contain;
+  position: relative; z-index: 2; max-width: 100%; max-height: 76%; object-fit: contain;
   mix-blend-mode: lighten;
   -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 48%, #000 58%, transparent 100%);
   mask-image: radial-gradient(ellipse 68% 72% at 50% 48%, #000 58%, transparent 100%);
@@ -162,6 +162,73 @@ html, body {
   animation: holoFloat 4.2s ease-in-out infinite;
   transition: filter 0.25s ease;
 }
+/* Live Voice Waveform Bars */
+.waveform {
+  position: relative; z-index: 3; display: flex; align-items: center; gap: 4px; height: 22px; margin-top: 8px;
+}
+.waveform span {
+  width: 3px; height: 6px; border-radius: 99px; background: rgba(var(--accent-rgb), 0.55);
+  transition: height 0.15s ease;
+}
+.holo-stage.listening .waveform span,
+.holo-stage.speaking .waveform span {
+  background: var(--accent);
+  animation: waveBar 0.7s ease-in-out infinite alternate;
+}
+.holo-stage.thinking .waveform span {
+  background: #a855f7;
+  animation: waveBar 0.45s ease-in-out infinite alternate;
+}
+.waveform span:nth-child(2){animation-delay:.1s}.waveform span:nth-child(3){animation-delay:.22s}
+.waveform span:nth-child(4){animation-delay:.05s}.waveform span:nth-child(5){animation-delay:.3s}
+.waveform span:nth-child(6){animation-delay:.14s}.waveform span:nth-child(7){animation-delay:.26s}
+.waveform span:nth-child(8){animation-delay:.08s}.waveform span:nth-child(9){animation-delay:.2s}
+@keyframes waveBar { from { height: 5px; } to { height: 22px; } }
+
+/* Ticker & Threads */
+.ticker-strip {
+  display: flex; justify-content: space-between; font-size: 0.62rem; color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.08); border: 1px solid rgba(var(--accent-rgb), 0.22);
+  border-radius: 7px; padding: 4px 8px; font-family: ui-monospace, Consolas, monospace;
+}
+.hint-kbd {
+  font-size: 0.62rem; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border);
+  background: rgba(255,255,255,0.04); color: var(--muted);
+}
+.thread-bar { display: flex; gap: 4px; align-items: center; overflow-x: auto; max-width: 240px; }
+.thread-chip {
+  font-size: 0.6rem; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border);
+  background: rgba(255,255,255,0.04); color: var(--muted); cursor: pointer; white-space: nowrap;
+}
+.thread-chip.active { background: rgba(var(--accent-rgb), 0.18); border-color: var(--accent); color: var(--accent); }
+
+/* Drag-and-Drop Overlay */
+.chat-panel { position: relative; }
+.drop-overlay {
+  position: absolute; inset: 36px 8px 8px 8px; z-index: 15;
+  display: grid; place-items: center; border-radius: 12px;
+  background: rgba(var(--accent-rgb), 0.16); border: 2px dashed var(--accent);
+  font-size: 0.9rem; font-weight: 600; color: var(--text); backdrop-filter: blur(6px);
+}
+
+/* Ctrl+K Command Palette */
+.palette-card {
+  width: 100%; max-width: 520px; background: rgba(8, 14, 26, 0.98);
+  border: 1px solid rgba(var(--accent-rgb), 0.55); border-radius: 16px;
+  padding: 12px; box-shadow: 0 18px 60px rgba(0,0,0,0.75);
+}
+.palette-card input {
+  width: 100%; background: rgba(255,255,255,0.06); border: 1px solid rgba(var(--accent-rgb), 0.35);
+  border-radius: 10px; color: var(--text); padding: 11px 13px; font-size: 0.92rem; outline: none;
+}
+.palette-list { margin-top: 8px; max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.palette-item {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 9px 11px; border-radius: 9px; cursor: pointer; font-size: 0.84rem;
+  background: rgba(255,255,255,0.025); border: 1px solid transparent;
+}
+.palette-item:hover { background: rgba(var(--accent-rgb), 0.15); border-color: rgba(var(--accent-rgb), 0.45); }
+.palette-item small { color: var(--muted); font-size: 0.7rem; }
 @keyframes holoFloat { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-7px); } }
 .holo-stage.listening .holo-img { filter: drop-shadow(0 0 42px rgba(239, 68, 68, 0.85)); }
 .holo-stage.thinking .holo-img  { filter: drop-shadow(0 0 44px rgba(168, 85, 247, 0.85)); }
