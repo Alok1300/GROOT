@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GROOT v2.0</title>
+  <title>GROOT — Command Center</title>
   <link rel="icon" type="image/x-icon" href="/groot.ico" />
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#06b6d4" />
@@ -12,7 +12,6 @@
 <body data-theme="cyan">
   <div class="bg-grid"></div>
   <div class="bg-ambient"></div>
-
   <div id="alertToast" class="alert-toast hidden"></div>
 
   <!-- Ctrl+K Command Palette -->
@@ -33,13 +32,13 @@
       <label class="field"><span>Google Gemini API Key</span><input id="wizKey" type="password" placeholder="Optional if using Groq/OpenRouter/Ollama" /></label>
       <details class="opt-details">
         <summary>Optional: Groq / OpenRouter / OpenAI Keys</summary>
-        <label class="field"><span>Groq API Key (Ultra-fast!)</span><input id="wizGroq" type="password" placeholder="gsk_..." /></label>
-        <label class="field"><span>OpenRouter API Key (:free models)</span><input id="wizOr" type="password" placeholder="sk-or-..." /></label>
-        <label class="field"><span>OpenAI API Key</span><input id="wizOai" type="password" placeholder="sk-..." /></label>
+        <label class="field"><span>Groq API Key</span><input id="wizGroq" type="password" /></label>
+        <label class="field"><span>OpenRouter API Key</span><input id="wizOr" type="password" /></label>
+        <label class="field"><span>OpenAI API Key</span><input id="wizOai" type="password" /></label>
       </details>
       <details class="opt-details">
         <summary>Optional: Telegram Bot &amp; Gmail</summary>
-        <label class="field"><span>Telegram Bot Token</span><input id="wizTgToken" type="password" placeholder="123456:AA..." /></label>
+        <label class="field"><span>Telegram Bot Token</span><input id="wizTgToken" type="password" /></label>
         <label class="field"><span>Telegram Chat ID</span><input id="wizTgChat" type="text" /></label>
         <label class="field"><span>Gmail Address</span><input id="wizGmail" type="email" /></label>
         <label class="field"><span>Gmail App Password</span><input id="wizGmailPass" type="password" /></label>
@@ -64,167 +63,278 @@
     </div>
   </div>
 
-  <div class="hud-shell" id="appShell">
+  <div class="shell">
+    <!-- Minimal Clean Top Header -->
     <header class="topbar">
       <div class="brand">
-        <span class="dot-live"></span>
-        <h1>GROOT</h1>
-        <span class="status-pill" id="statusBadge">v2.0</span>
+        <div class="brand-hex">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">GROOT<span class="brand-dot">.</span></div>
+          <div class="brand-sub">COMMAND CENTER</div>
+        </div>
       </div>
-      <div class="top-actions">
-        <button class="hud-btn" id="paletteBtn" title="Command Palette (Ctrl+K)">⌘K</button>
-        <button class="hud-btn" id="ambientBtn" title="Toggle Ambient Focus Rain/Brown Noise">Focus Audio</button>
-        <button class="hud-btn" id="themeCycleBtn" title="Cycle hologram theme">Theme</button>
-        <button class="hud-btn" id="offlineToggle" title="AUTO vs 100% OFFLINE (Ollama)">AUTO</button>
-        <button class="hud-btn" id="wakeToggle" title="Hands-free 'Groot, ...' wake word">Wake: OFF</button>
-        <button class="hud-btn active" id="voiceToggle">Voice: ON</button>
-        <button class="hud-btn" id="fullscreenBtn" title="Hide titlebar">Full</button>
-        <button class="hud-btn" id="drawerToggle">Control Center</button>
-        <button class="hud-btn power-btn" id="powerBtn" title="Turn OFF GROOT completely">⏻ Off</button>
+
+      <div class="top-right">
+        <span class="top-meta">🛡 Local workspace</span>
+        <span class="host-pill" id="hostPill">● HOST ONLINE</span>
+        <button class="gear-btn" id="drawerToggle" title="Open All Features &amp; Settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+        <button class="gear-btn power-ico" id="powerBtn" title="Turn OFF GROOT">⏻</button>
       </div>
     </header>
 
-    <main class="command-grid">
+    <!-- Sub Bar -->
+    <div class="subbar">
+      <div class="sub-left">• WORKSPACE &nbsp;|&nbsp; 01 / DESKTOP</div>
+      <div class="sub-right">
+        <button class="link-btn" id="resetLayoutBtn">↺ Reset layout</button>
+      </div>
+    </div>
+
+    <!-- 3-Column Command Center Grid -->
+    <main class="grid">
       <!-- LEFT COLUMN -->
       <div class="col col-left">
-        <section class="panel">
-          <div class="panel-head"><span>SYSTEM OVERVIEW</span><span class="panel-dots">─</span></div>
-          <div class="gauge-row">
-            <div class="gauge"><svg viewBox="0 0 64 64"><circle class="g-bg" cx="32" cy="32" r="26"/><circle class="g-fg" id="gCpu" cx="32" cy="32" r="26"/></svg><div class="g-val" id="vCpu">--%</div><div class="g-lbl">CPU</div></div>
-            <div class="gauge"><svg viewBox="0 0 64 64"><circle class="g-bg" cx="32" cy="32" r="26"/><circle class="g-fg fg-2" id="gRam" cx="32" cy="32" r="26"/></svg><div class="g-val" id="vRam">--%</div><div class="g-lbl">RAM</div></div>
-            <div class="gauge"><svg viewBox="0 0 64 64"><circle class="g-bg" cx="32" cy="32" r="26"/><circle class="g-fg fg-3" id="gDisk" cx="32" cy="32" r="26"/></svg><div class="g-val" id="vDisk">--%</div><div class="g-lbl">DISK</div></div>
-            <div class="gauge"><svg viewBox="0 0 64 64"><circle class="g-bg" cx="32" cy="32" r="26"/><circle class="g-fg fg-4" id="gBat" cx="32" cy="32" r="26"/></svg><div class="g-val" id="vBat">--%</div><div class="g-lbl">BAT</div></div>
+        <!-- 1. System Overview -->
+        <section class="panel" data-panel="overview">
+          <div class="panel-head">
+            <span>⊞ System Overview</span>
+            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
           </div>
-          <div class="overview-sub" id="overviewSub">Initializing sensors...</div>
-          <div class="ticker-strip" id="tickerStrip">
-            <span id="tickNet">NET --ms</span>
-            <span id="tickFx">USD/INR --</span>
-            <span id="tickBtc">BTC $--</span>
+          <div class="sub-head"><span>HOST RESOURCES</span><span class="mini-pill" id="resPill">● LIVE</span></div>
+          <div class="res-grid">
+            <div class="res-card"><div class="res-k">CPU</div><div class="res-v" id="vCpu">--%</div><div class="res-bar"><span id="bCpu"></span></div></div>
+            <div class="res-card"><div class="res-k">Memory</div><div class="res-v" id="vRam">--%</div><div class="res-bar"><span id="bRam"></span></div></div>
+            <div class="res-card"><div class="res-k">Disk</div><div class="res-v" id="vDisk">--%</div><div class="res-bar"><span id="bDisk"></span></div></div>
+            <div class="res-card"><div class="res-k">Network</div><div class="res-v" id="vNet">-- ms</div><div class="res-bar"><span id="bNet"></span></div></div>
           </div>
+          <div class="overview-meta" id="overviewSub">Initializing telemetry...</div>
         </section>
 
-        <section class="panel panel-grow">
-          <div class="panel-head"><span>TERMINAL</span><span class="panel-dots">─</span></div>
-          <div class="term-out" id="termOut">groot@windows:~$ sysinfo
-Type "help" for safe quick commands.</div>
+        <!-- 2. Terminal -->
+        <section class="panel grow" data-panel="terminal">
+          <div class="panel-head">
+            <span>&gt;_ Terminal</span>
+            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
+          </div>
+          <div class="term-out" id="termOut">Local shell
+groot@windows:~$ help
+Commands: help, status, sysinfo, processes, battery, ip, uptime, date, clear</div>
           <form id="termForm" class="term-in">
             <span>$</span>
-            <input id="termInput" type="text" placeholder="help / status / ip / processes" autocomplete="off" />
+            <input id="termInput" type="text" placeholder="Type command..." autocomplete="off" />
           </form>
         </section>
 
-        <section class="panel panel-logs">
-          <div class="panel-head"><span>REAL-TIME LOGS</span><span class="panel-dots">─</span></div>
-          <div class="logs-list" id="logsList"></div>
+        <!-- 3. Shortcuts -->
+        <section class="panel" data-panel="shortcuts">
+          <div class="panel-head">
+            <span>⚡ Shortcuts</span>
+            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
+          </div>
+          <div class="sub-head"><span>• HOST TOOLS</span></div>
+          <div class="sc-grid">
+            <button class="sc-card" id="btnBrief"><span>☀️ Morning Brief</span><i>›</i></button>
+            <button class="sc-card" data-prompt="Clean temp files"><span>🧹 Clean Cache</span><i>›</i></button>
+            <button class="sc-card" id="btnScreen"><span>🖥️ Read Screen</span><i>›</i></button>
+            <button class="sc-card" id="btnWrap"><span>🌙 Daily Wrap-Up</span><i>›</i></button>
+          </div>
         </section>
       </div>
 
-      <!-- CENTER HOLOGRAM STAGE -->
+      <!-- CENTER COLUMN -->
       <div class="col col-center">
-        <div class="holo-stage" id="orbClickArea" title="Click hologram to speak (Alt+M)">
-          <div class="holo-glow-back"></div>
-          <img src="/groot-holo.jpg" alt="GROOT Hologram" class="holo-img" />
-          <div class="holo-ring ring-1"></div>
-          <div class="holo-ring ring-2"></div>
-          <div class="holo-nameplate">
-            <span class="holo-brand">GROOT</span>
-            <span class="holo-state" id="orbStateText">READY</span>
+        <!-- Hologram Stage -->
+        <section class="holo-frame" id="orbClickArea" title="Click GROOT to speak (Alt+M)">
+          <div class="holo-topbar">
+            <span>+ NEURAL INTERFACE</span>
+            <span class="state-pill" id="orbStateText">STANDBY</span>
           </div>
-          <!-- Animated Voice Waveform Bars -->
-          <div class="waveform" id="waveform">
-            <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          <div class="corner tl"></div><div class="corner tr"></div>
+          <div class="corner bl"></div><div class="corner br"></div>
+
+          <div class="holo-body" id="holoBody">
+            <div class="holo-aura"></div>
+            <div class="holo-scan"></div>
+            <img src="/groot-holo.jpg" alt="GROOT Hologram" class="holo-img" id="holoImg" />
+            <div class="pedestal-ring r1"></div>
+            <div class="pedestal-ring r2"></div>
+            <div class="holo-title-wrap">
+              <div class="holo-title">GROOT</div>
+              <div class="holo-sub">PERSONAL INTELLIGENT SYSTEM ASSISTANT</div>
+              <div class="waveform"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+            </div>
           </div>
-        </div>
-        <div class="center-meta">
-          <span id="teleClock">--:--</span> ·
-          <span id="teleBrain">AUTO</span> ·
-          <span>Timers: <strong id="teleTimers">0</strong></span> ·
-          <span class="hint-kbd">Ctrl+K Palette</span>
-        </div>
+        </section>
+
+        <!-- Code Snippet Panel (Directly below hologram!) -->
+        <section class="panel code-panel" data-panel="code">
+          <div class="panel-head">
+            <span>&lt;/&gt; Code Snippet</span>
+            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
+          </div>
+          <div class="code-toolbar">
+            <span>scratchpad.js</span>
+            <div class="code-btns">
+              <button class="mini-btn" id="runCodeBtn">▶ Run</button>
+              <button class="mini-btn" id="copyCodeBtn">Copy</button>
+            </div>
+          </div>
+          <textarea id="codeInput" class="code-area" spellcheck="false" placeholder="Write a JS snippet...">console.log("GROOT online!");
+[1, 2, 3, 4].reduce((a, b) => a + b, 0);</textarea>
+          <div class="code-status" id="codeOut">SANDBOX READY</div>
+        </section>
       </div>
 
       <!-- RIGHT COLUMN -->
       <div class="col col-right">
-        <section class="panel chat-panel" id="chatDropZone">
+        <!-- 4. AI Chat -->
+        <section class="panel grow chat-panel" data-panel="chat" id="chatDropZone">
           <div class="panel-head">
-            <span>AI CHAT</span>
+            <span>💬 AI Chat</span>
             <div class="thread-bar" id="threadBar"></div>
+            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
           </div>
+          <div class="sub-head"><span>PRIVATE SESSION</span><span class="mini-pill p-mode" id="chatModePill">● AUTO</span></div>
           <div id="approvalBanner" class="approval-banner hidden">
             <div><div class="approval-title">Confirm Action</div><div id="approvalSummary" class="approval-summary"></div></div>
             <div class="approval-btns"><button id="approveBtn" class="btn-approve">Yes</button><button id="cancelBtn" class="btn-cancel">No</button></div>
           </div>
           <div id="messages" class="messages"></div>
-          <div id="dropOverlay" class="drop-overlay hidden">Drop a text/code/markdown file to analyze</div>
+          <div id="dropOverlay" class="drop-overlay hidden">Drop a file or image to analyze</div>
           <form id="chatForm" class="composer">
             <button type="button" id="micBtn" class="icon-btn" title="Voice input (Alt+M)">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
                 <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
                 <line x1="12" y1="19" x2="12" y2="23"/>
               </svg>
             </button>
-            <input id="chatInput" type="text" placeholder="Ask GROOT anything or drop a file..." autocomplete="off" />
+            <input id="chatInput" type="text" placeholder="Draft a message or ask GROOT..." autocomplete="off" />
             <button type="button" id="stopSpeakBtn" class="icon-btn hidden" title="Stop speaking">■</button>
             <button type="submit" id="sendBtn" class="send-btn">❯</button>
           </form>
         </section>
 
-        <section class="panel monitor-panel">
-          <div class="panel-head"><span>SYSTEM MONITOR</span><span class="panel-dots">─</span></div>
-          <div class="spark-grid">
-            <div class="spark-box"><div class="spark-head"><span>CPU Usage</span><strong id="mCpu">--%</strong></div><svg class="spark" viewBox="0 0 120 26"><polyline id="sparkCpu" points="0,20 120,20"/></svg></div>
-            <div class="spark-box"><div class="spark-head"><span>RAM Usage</span><strong id="mRam">--%</strong></div><svg class="spark" viewBox="0 0 120 26"><polyline id="sparkRam" class="sp-2" points="0,20 120,20"/></svg></div>
+        <!-- 5. System Monitor -->
+        <section class="panel" data-panel="monitor">
+          <div class="panel-head">
+            <span>∿ System Monitor</span>
+            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
           </div>
+          <div class="sub-head"><span><i class="dot-c"></i> CPU &nbsp; <i class="dot-m"></i> Memory</span><span>60 SECONDS</span></div>
+          <div class="spark-wrap">
+            <svg class="spark" viewBox="0 0 240 44" preserveAspectRatio="none">
+              <polyline id="sparkCpu" points="0,36 240,36"/>
+              <polyline id="sparkRam" class="sp-2" points="0,30 240,30"/>
+            </svg>
+          </div>
+          <div class="proc-head"><span>PID / Process</span><span>RAM</span></div>
           <div class="proc-list" id="procList"></div>
         </section>
 
-        <section class="panel shortcuts-panel">
-          <div class="panel-head"><span>SHORTCUTS</span><span class="panel-dots">─</span></div>
-          <div class="shortcuts-row">
-            <button class="sc-btn" id="btnBrief"><span>☀️</span><small>Brief</small></button>
-            <button class="sc-btn" id="btnWrap"><span>🌙</span><small>Wrap-Up</small></button>
-            <button class="sc-btn" id="btnScreen"><span>🖥️</span><small>Screen</small></button>
-            <button class="sc-btn" id="btnCamera"><span>📷</span><small>Camera</small></button>
+        <!-- 6. Real-time Logs -->
+        <section class="panel logs-panel" data-panel="logs">
+          <div class="panel-head">
+            <span>▤ Real-time Logs</span>
+            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
           </div>
+          <div class="logs-list" id="logsList"></div>
         </section>
       </div>
     </main>
+
+    <!-- Bottom Dock -->
+    <footer class="footer-bar">
+      <div class="foot-left">• LAYOUT SAVED IN BROWSER &nbsp;·&nbsp; <span id="tickStrip">USD/INR -- · BTC --</span></div>
+      <div class="dock">
+        <button class="dock-btn active" data-dock="overview" title="System Overview">⊞</button>
+        <button class="dock-btn active" data-dock="terminal" title="Terminal">&gt;_</button>
+        <button class="dock-btn active" data-dock="chat" title="AI Chat">💬</button>
+        <button class="dock-btn active" data-dock="monitor" title="System Monitor">∿</button>
+        <button class="dock-btn active" data-dock="logs" title="Real-time Logs">▤</button>
+        <button class="dock-btn active" data-dock="code" title="Code Snippet">&lt;/&gt;</button>
+        <button class="dock-btn active" data-dock="shortcuts" title="Shortcuts">⚡</button>
+      </div>
+      <div class="foot-right">• <span id="panelCount">7</span> PANELS OPEN</div>
+    </footer>
   </div>
 
-  <!-- Control Center Drawer -->
+  <!-- Settings Gear Drawer (ALL Features & Controls Inside!) -->
   <aside id="drawer" class="drawer hidden">
-    <div class="drawer-head"><h2>Control Center v2.0</h2><button id="closeDrawer" class="icon-btn">✕</button></div>
+    <div class="drawer-head">
+      <h2>⚙ Settings &amp; All Features</h2>
+      <button id="closeDrawer" class="icon-btn">✕</button>
+    </div>
     <div class="tabs">
-      <button class="tab active" data-tab="routines">Routines</button>
+      <button class="tab active" data-tab="settings">Settings</button>
+      <button class="tab" data-tab="routines">Routines</button>
       <button class="tab" data-tab="memory">Memory</button>
       <button class="tab" data-tab="trackers">Trackers</button>
       <button class="tab" data-tab="tools">Tools</button>
-      <button class="tab" data-tab="log">Log</button>
-      <button class="tab" data-tab="settings">Settings</button>
+      <button class="tab" data-tab="log">Logs</button>
     </div>
     <div class="drawer-body">
-      <div id="tab-routines" class="tab-pane active"></div>
-      <div id="tab-memory" class="tab-pane"></div>
-      <div id="tab-trackers" class="tab-pane"></div>
-      <div id="tab-tools" class="tab-pane"></div>
-      <div id="tab-log" class="tab-pane"></div>
-      <div id="tab-settings" class="tab-pane">
-        <button id="openWizardBtn" class="hud-btn full-w">Open API / Setup Wizard</button>
+      <div id="tab-settings" class="tab-pane active">
+        <div class="quick-toggles">
+          <button class="hud-btn" id="offlineToggle">AUTO</button>
+          <button class="hud-btn" id="wakeToggle">Wake: OFF</button>
+          <button class="hud-btn active" id="voiceToggle">Voice: ON</button>
+          <button class="hud-btn" id="ambientBtn">Focus Audio</button>
+          <button class="hud-btn" id="btnCamera">📷 Camera</button>
+          <button class="hud-btn" id="fullscreenBtn">Fullscreen</button>
+        </div>
+        <button id="paletteBtn" class="hud-btn full-w">⌘K Open Command Palette</button>
+        <button id="openWizardBtn" class="hud-btn full-w">🔑 Open API / Setup Wizard</button>
+
+        <div class="section-title">Voice Assistant Settings</div>
+        <div class="row-2">
+          <label class="field"><span>Voice Engine</span>
+            <select id="setTts">
+              <option value="browser">Neural Browser Voice</option>
+              <option value="gemini">Gemini Natural TTS</option>
+            </select>
+          </label>
+          <label class="field"><span>Voice Profile</span>
+            <select id="setVoiceProfile">
+              <option value="calm">Calm (Smooth)</option>
+              <option value="warm">Warm (Natural)</option>
+              <option value="deep">Deep (Sci-Fi)</option>
+              <option value="cyber">Cyber (Crisp)</option>
+            </select>
+          </label>
+        </div>
+        <label class="field"><span>Choose Specific Voice</span>
+          <div class="inline-form">
+            <select id="setVoiceName"></select>
+            <button type="button" id="testVoiceBtn" class="mini-btn">▶ Test</button>
+          </div>
+        </label>
+
+        <div class="section-title">AI Brain &amp; Profile</div>
         <div class="row-2">
           <label class="field"><span>Your Name</span><input id="setUserName" type="text" /></label>
-          <label class="field"><span>Default City</span><input id="setCity" type="text" /></label>
+          <label class="field"><span>City</span><input id="setCity" type="text" /></label>
         </div>
         <div class="row-2">
           <label class="field"><span>Provider</span>
             <select id="setProvider">
               <option value="gemini">Google Gemini</option>
-              <option value="groq">Groq (Ultra-Fast)</option>
+              <option value="groq">Groq</option>
               <option value="openrouter">OpenRouter</option>
               <option value="openai">OpenAI</option>
             </select>
           </label>
-          <label class="field"><span>Model (auto = smart router)</span><select id="setModel"></select></label>
+          <label class="field"><span>Model</span><select id="setModel"></select></label>
         </div>
         <div class="row-2">
           <label class="field"><span>Language</span>
@@ -242,38 +352,14 @@ Type "help" for safe quick commands.</div>
           </label>
         </div>
         <div class="row-2">
-          <label class="field"><span>Voice Profile</span>
-            <select id="setVoiceProfile">
-              <option value="calm">Calm (Smooth)</option>
-              <option value="warm">Warm (Natural)</option>
-              <option value="deep">Deep (Sci-Fi)</option>
-              <option value="cyber">Cyber (Crisp)</option>
-            </select>
-          </label>
           <label class="field"><span>Chime Pack</span>
             <select id="setChime">
-              <option value="cyber">Cyber</option>
-              <option value="soft">Soft</option>
-              <option value="minimal">Minimal</option>
-              <option value="jarvis">Jarvis</option>
+              <option value="cyber">Cyber</option><option value="soft">Soft</option>
+              <option value="minimal">Minimal</option><option value="jarvis">Jarvis</option>
             </select>
           </label>
+          <label class="field"><span>Ollama Model</span><select id="setOllamaModel"></select></label>
         </div>
-        <div class="row-2">
-          <label class="field"><span>Voice Engine</span>
-            <select id="setTts">
-              <option value="browser">Neural Browser Voice</option>
-              <option value="gemini">Gemini Natural TTS</option>
-            </select>
-          </label>
-          <label class="field"><span>Ollama Offline Model</span><select id="setOllamaModel"></select></label>
-        </div>
-        <label class="field"><span>Choose Specific Voice</span>
-          <div class="inline-form">
-            <select id="setVoiceName"></select>
-            <button type="button" id="testVoiceBtn" class="mini-btn" style="white-space:nowrap">▶ Test</button>
-          </div>
-        </label>
         <label class="field"><span>7 Hologram Themes</span>
           <div class="theme-swatches">
             <button data-set-theme="cyan" style="--sw:#06b6d4"></button>
@@ -296,6 +382,11 @@ Type "help" for safe quick commands.</div>
         </div>
         <button id="saveSettingsBtn" class="send-btn full-w">Save Settings</button>
       </div>
+      <div id="tab-routines" class="tab-pane"></div>
+      <div id="tab-memory" class="tab-pane"></div>
+      <div id="tab-trackers" class="tab-pane"></div>
+      <div id="tab-tools" class="tab-pane"></div>
+      <div id="tab-log" class="tab-pane"></div>
     </div>
   </aside>
 
