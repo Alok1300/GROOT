@@ -33,6 +33,17 @@ import {
 import { getChannelsStatus, startTelegramBridge, stopTelegramBridge } from "./lib/channels.mjs";
 import { chatWithOpenAICompat, getConfiguredProviders } from "./lib/providers.mjs";
 import { loadSkills } from "./lib/skills.mjs";
+import {
+  attachWebSocketServer,
+  broadcastWs,
+  callHomeAssistant,
+  getGoogleOAuthStatus,
+  getSmartHomeStatus,
+  getSupabaseStatus,
+  getWsClientCount,
+} from "./lib/integrations.mjs";
+import { getPlaywrightStatus, pilotClickButton, pilotScroll, pilotTypeText } from "./lib/pilot.mjs";
+import { getAdvancedVoiceStatus } from "./lib/voice-advanced.mjs";
 import { buildDailyWrapUp, getMarketTicker, getNetStatus, runSafeJs } from "./lib/v2.mjs";
 import {
   checkForUpdates,
@@ -337,7 +348,36 @@ const server = http.createServer(async (req, res) => {
 
     // --- Health, Metrics, Terminal & Shutdown ---
     if (pathname === "/api/health" && req.method === "GET") {
-      return sendJson(res, 200, { ok: true, name: "GROOT", version: "3.0.0", features: 45 });
+      return sendJson(res, 200, { ok: true, name: "GROOT", version: "3.1.0", features: 45, wsClients: getWsClientCount() });
+    }
+    if (pathname === "/api/integrations" && req.method === "GET") {
+      const voiceAdv = await getAdvancedVoiceStatus();
+      return sendJson(res, 200, {
+        smartHome: getSmartHomeStatus(),
+        supabase: getSupabaseStatus(),
+        googleOAuth: getGoogleOAuthStatus(),
+        playwright: getPlaywrightStatus(),
+        websocket: { path: "/ws", clients: getWsClientCount() },
+        voiceAdvanced: voiceAdv,
+        electronWrapper: "groot/electron/main.js (run: cd electron && npm install && npm start)",
+      });
+    }
+    if (pathname === "/api/smarthome" && req.method === "POST") {
+      const body = await readBody(req);
+      const out = await callHomeAssistant(body.domain, body.service, body.entityId, body.data || {});
+      return sendJson(res, 200, out);
+    }
+    if (pathname === "/api/pilot/click" && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, await pilotClickButton(body.name));
+    }
+    if (pathname === "/api/pilot/type" && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, await pilotTypeText(body.text));
+    }
+    if (pathname === "/api/pilot/scroll" && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, await pilotScroll(body.direction, body.steps));
     }
     // --- GROOT v3.0 Studio Endpoints ---
     if (pathname === "/api/debate" && req.method === "POST") {
@@ -820,11 +860,13 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+attachWebSocketServer(server);
 server.on("close", () => stopTelegramBridge());
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  GROOT v3.0 Personal AI Assistant is online`);
+  console.log(`\n  GROOT v3.1 Personal AI Assistant is online`);
   console.log(`  Open HUD:  http://${HOST}:${PORT}`);
+  console.log(`  WS Sync:   ws://${HOST}:${PORT}/ws`);
   console.log(`  Cloud AI:  ${getApiKey() ? "Gemini key configured" : "Not set (use Setup Wizard or Ollama offline)"}`);
   console.log(`  Privacy:   Bound to ${HOST} only\n`);
 });
