@@ -430,7 +430,7 @@ const server = http.createServer(async (req, res) => {
 
     // --- Health, Metrics, Terminal & Shutdown ---
     if (pathname === "/api/health" && req.method === "GET") {
-      return sendJson(res, 200, { ok: true, name: "GROOT", version: "3.2.0", features: 175, wsClients: getWsClientCount() });
+      return sendJson(res, 200, { ok: true, name: "GROOT", version: "3.3.0", features: 200, wsClients: getWsClientCount() });
     }
     // --- GROOT v3.2.0 Core & DevOps Routes ---
     if (pathname === "/api/v32/queue" && req.method === "POST") {

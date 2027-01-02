@@ -1,6 +1,6 @@
-// Clean network-first Service Worker for GROOT Minimal UI (v13)
-const CACHE = "groot-shell-v13";
-const ASSETS = ["/", "/minimal.html", "/minimal.css", "/minimal.js", "/handsfree.html", "/manifest.json", "/groot.ico"];
+// Clean network-first Service Worker for GROOT Minimal+ UI (v14)
+const CACHE = "groot-shell-v14";
+const ASSETS = ["/", "/minimal.html", "/minimal.css", "/minimal-plus.css", "/minimal.js", "/minimal-plus.js", "/handsfree.html", "/manifest.json", "/groot.ico"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", (e) => {
