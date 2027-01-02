@@ -1,406 +1,626 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GROOT — Command Center</title>
-  <link rel="icon" type="image/x-icon" href="/groot.ico" />
-  <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#06b6d4" />
-  <link rel="stylesheet" href="/styles.css" />
-  <link rel="stylesheet" href="/ui-v3.css" />
-  <link rel="stylesheet" href="/hud-v2.css" />
-  <link rel="stylesheet" href="/hud-v3.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>GROOT — Minimal</title>
+  <link rel="icon" href="/groot.ico" />
+  <link rel="stylesheet" href="/minimal.css" />
 </head>
-<body data-theme="cyan">
-  <div class="bg-grid"></div>
-  <div class="bg-ambient"></div>
-  <div id="alertToast" class="alert-toast hidden"></div>
-
-  <!-- Ctrl+K Command Palette -->
-  <div id="paletteModal" class="modal-backdrop hidden">
-    <div class="palette-card">
-      <input id="paletteInput" type="text" placeholder="Type a command, tool, routine, or theme... (Esc to close)" autocomplete="off" />
-      <div id="paletteList" class="palette-list"></div>
-    </div>
-  </div>
-
-  <!-- BYOK Setup Wizard Modal -->
-  <div id="setupModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <h2>Welcome to GROOT v2.0</h2>
-      <p class="modal-sub">Add your own API key (Gemini, Groq, OpenRouter, or OpenAI) or click <strong>Use Offline Only</strong> for Ollama. Keys stay strictly inside local <code>.env</code>.</p>
-      <label class="field"><span>Your Name</span><input id="wizName" type="text" placeholder="Boss" /></label>
-      <label class="field"><span>Default City</span><input id="wizCity" type="text" placeholder="Delhi" /></label>
-      <label class="field"><span>Google Gemini API Key</span><input id="wizKey" type="password" placeholder="Optional if using Groq/OpenRouter/Ollama" /></label>
-      <details class="opt-details">
-        <summary>Optional: Groq / OpenRouter / OpenAI Keys</summary>
-        <label class="field"><span>Groq API Key</span><input id="wizGroq" type="password" /></label>
-        <label class="field"><span>OpenRouter API Key</span><input id="wizOr" type="password" /></label>
-        <label class="field"><span>OpenAI API Key</span><input id="wizOai" type="password" /></label>
-      </details>
-      <details class="opt-details">
-        <summary>Optional: Telegram Bot &amp; Gmail</summary>
-        <label class="field"><span>Telegram Bot Token</span><input id="wizTgToken" type="password" /></label>
-        <label class="field"><span>Telegram Chat ID</span><input id="wizTgChat" type="text" /></label>
-        <label class="field"><span>Gmail Address</span><input id="wizGmail" type="email" /></label>
-        <label class="field"><span>Gmail App Password</span><input id="wizGmailPass" type="password" /></label>
-      </details>
-      <div class="modal-actions">
-        <button id="wizSkip" class="hud-btn">Use Offline Only</button>
-        <button id="wizSave" class="send-btn">Save &amp; Launch</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Camera Vision Modal -->
-  <div id="cameraModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <h2>Webcam Vision</h2>
-      <video id="camVideo" autoplay playsinline style="width:100%;border-radius:12px;background:#000;max-height:280px;"></video>
-      <input id="camQuestion" type="text" placeholder="Ask about what the camera sees..." />
-      <div class="modal-actions">
-        <button id="camClose" class="hud-btn">Cancel</button>
-        <button id="camSnap" class="send-btn">Snap &amp; Analyze</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="shell">
-    <!-- Minimal Clean Top Header -->
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-hex">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
-            <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/>
-            <circle cx="12" cy="12" r="3"/>
-          </svg>
-        </div>
-        <div>
-          <div class="brand-name">GROOT<span class="brand-dot">.</span></div>
-          <div class="brand-sub">COMMAND CENTER</div>
-        </div>
-      </div>
-
-      <div class="top-right">
-        <span class="top-meta">🛡 Local workspace</span>
-        <span class="host-pill" id="hostPill">● HOST ONLINE</span>
-        <button class="gear-btn" id="drawerToggle" title="Open All Features &amp; Settings">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-          </svg>
+<body>
+  <div class="app" id="app">
+    <!-- Collapsible Left Icon Rail -->
+    <aside class="rail" id="rail" aria-label="Primary navigation">
+      <div class="rail-top">
+        <button class="rail-brand" id="railToggle" title="Toggle sidebar" aria-label="Toggle sidebar">
+          <span class="brand-dot" id="brandDot" aria-hidden="true"></span>
+          <span class="rail-label brand-word">GROOT</span>
         </button>
-        <button class="gear-btn power-ico" id="powerBtn" title="Turn OFF GROOT">⏻</button>
-      </div>
-    </header>
 
-    <!-- Sub Bar -->
-    <div class="subbar">
-      <div class="sub-left">• WORKSPACE &nbsp;|&nbsp; 01 / DESKTOP</div>
-      <div class="sub-right">
-        <button class="link-btn" id="resetLayoutBtn">↺ Reset layout</button>
-      </div>
-    </div>
-
-    <!-- 3-Column Command Center Grid -->
-    <main class="grid">
-      <!-- LEFT COLUMN -->
-      <div class="col col-left">
-        <!-- 1. System Overview -->
-        <section class="panel" data-panel="overview">
-          <div class="panel-head">
-            <span>⊞ System Overview</span>
-            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
-          </div>
-          <div class="sub-head"><span>HOST RESOURCES</span><span class="mini-pill" id="resPill">● LIVE</span></div>
-          <div class="res-grid">
-            <div class="res-card"><div class="res-k">CPU</div><div class="res-v" id="vCpu">--%</div><div class="res-bar"><span id="bCpu"></span></div></div>
-            <div class="res-card"><div class="res-k">Memory</div><div class="res-v" id="vRam">--%</div><div class="res-bar"><span id="bRam"></span></div></div>
-            <div class="res-card"><div class="res-k">Disk</div><div class="res-v" id="vDisk">--%</div><div class="res-bar"><span id="bDisk"></span></div></div>
-            <div class="res-card"><div class="res-k">Network</div><div class="res-v" id="vNet">-- ms</div><div class="res-bar"><span id="bNet"></span></div></div>
-          </div>
-          <div class="overview-meta" id="overviewSub">Initializing telemetry...</div>
-        </section>
-
-        <!-- 2. Terminal -->
-        <section class="panel grow" data-panel="terminal">
-          <div class="panel-head">
-            <span>&gt;_ Terminal</span>
-            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
-          </div>
-          <div class="term-out" id="termOut">Local shell
-groot@windows:~$ help
-Commands: help, status, sysinfo, processes, battery, ip, uptime, date, clear</div>
-          <form id="termForm" class="term-in">
-            <span>$</span>
-            <input id="termInput" type="text" placeholder="Type command..." autocomplete="off" />
-          </form>
-        </section>
-
-        <!-- 3. Shortcuts -->
-        <section class="panel" data-panel="shortcuts">
-          <div class="panel-head">
-            <span>⚡ Shortcuts</span>
-            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
-          </div>
-          <div class="sub-head"><span>• HOST TOOLS</span></div>
-          <div class="sc-grid">
-            <button class="sc-card" id="btnBrief"><span>☀️ Morning Brief</span><i>›</i></button>
-            <button class="sc-card" data-prompt="Clean temp files"><span>🧹 Clean Cache</span><i>›</i></button>
-            <button class="sc-card" id="btnScreen"><span>🖥️ Read Screen</span><i>›</i></button>
-            <button class="sc-card" id="btnWrap"><span>🌙 Daily Wrap-Up</span><i>›</i></button>
-          </div>
-        </section>
+        <nav class="rail-nav">
+          <button class="rail-btn active" data-view="chat" title="Chat (Ctrl+K)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span class="rail-label">Chat</span>
+          </button>
+          <button class="rail-btn" data-view="goals" title="Goals &amp; Life">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+            <span class="rail-label">Goals &amp; Life</span>
+          </button>
+          <button class="rail-btn" data-view="study" title="Study &amp; Dev">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            <span class="rail-label">Study &amp; Dev</span>
+          </button>
+          <button class="rail-btn" data-view="security" title="Security &amp; PC">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span class="rail-label">Security &amp; PC</span>
+          </button>
+        </nav>
       </div>
 
-      <!-- CENTER COLUMN -->
-      <div class="col col-center">
-        <!-- Hologram Stage -->
-        <section class="holo-frame" id="orbClickArea" title="Click GROOT to speak (Alt+M)">
-          <div class="holo-topbar">
-            <span>+ NEURAL INTERFACE</span>
-            <span class="state-pill" id="orbStateText">STANDBY</span>
-          </div>
-          <div class="corner tl"></div><div class="corner tr"></div>
-          <div class="corner bl"></div><div class="corner br"></div>
+      <div class="rail-bottom">
+        <button class="rail-btn" data-view="settings" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="rail-label">Settings</span>
+        </button>
+        <a class="rail-btn" href="/" title="Classic Hologram HUD">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          <span class="rail-label">Classic HUD</span>
+        </a>
+      </div>
+    </aside>
 
-          <div class="holo-body" id="holoBody">
-            <div class="holo-aura"></div>
-            <div class="holo-scan"></div>
-            <img src="/groot-holo.jpg" alt="GROOT Hologram" class="holo-img" id="holoImg" />
-            <div class="pedestal-ring r1"></div>
-            <div class="pedestal-ring r2"></div>
-            <div class="holo-title-wrap">
-              <div class="holo-title">GROOT</div>
-              <div class="holo-sub">PERSONAL INTELLIGENT SYSTEM ASSISTANT</div>
-              <div class="waveform"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    <!-- Main Workspace -->
+    <main class="main">
+      <!-- Minimal Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="status-dot" id="statusDot" title="Assistant status"></span>
+          <span class="view-title" id="viewTitle">Chat</span>
+          <span class="stealth-badge hidden" id="stealthBadge">Incognito</span>
+        </div>
+        <div class="topbar-right">
+          <button class="icon-btn" id="stealthToggle" title="Toggle Stealth / Incognito mode" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+          </button>
+          <button class="icon-btn" id="newChatBtn" title="New thread / Clear view">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+          <button class="icon-btn mobile-settings-btn" data-view-jump="settings" title="Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <span class="kbd-hint">Ctrl K</span>
+        </div>
+      </header>
+
+      <!-- VIEW 1: CHAT -->
+      <section class="view active" id="view-chat">
+        <div class="chat-scroll" id="chatScroll">
+          <div class="chat-col">
+            <!-- Empty state welcome -->
+            <div class="welcome" id="welcome">
+              <div class="orb-wrap" aria-hidden="true">
+                <div class="orb" id="orb"></div>
+              </div>
+              <h1 id="welcomeTitle">Good day, Boss</h1>
+              <p class="welcome-sub">Ask anything, type <code>/</code> for commands, or drop a file.</p>
+              <div class="starter-chips">
+                <button class="chip" data-prompt="/brief">Morning brief</button>
+                <button class="chip" data-prompt="Summarize my top priorities today">Plan my day</button>
+                <button class="chip" data-prompt="/weather">Weather now</button>
+                <button class="chip" data-prompt="/timer 25">25m focus timer</button>
+              </div>
+            </div>
+
+            <!-- Messages list -->
+            <div class="messages" id="messages" aria-live="polite"></div>
+
+            <!-- Pinned drawer snippet -->
+            <div class="pinned-strip hidden" id="pinnedStrip">
+              <span class="pinned-label">Pinned</span>
+              <div class="pinned-list" id="pinnedList"></div>
             </div>
           </div>
-        </section>
+        </div>
 
-        <!-- Code Snippet Panel (Directly below hologram!) -->
-        <section class="panel code-panel" data-panel="code">
-          <div class="panel-head">
-            <span>&lt;/&gt; Code Snippet</span>
-            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
-          </div>
-          <div class="code-toolbar">
-            <span>scratchpad.js</span>
-            <div class="code-btns">
-              <button class="mini-btn" id="runCodeBtn">▶ Run</button>
-              <button class="mini-btn" id="copyCodeBtn">Copy</button>
-            </div>
-          </div>
-          <textarea id="codeInput" class="code-area" spellcheck="false" placeholder="Write a JS snippet...">console.log("GROOT online!");
-[1, 2, 3, 4].reduce((a, b) => a + b, 0);</textarea>
-          <div class="code-status" id="codeOut">SANDBOX READY</div>
-        </section>
-      </div>
+        <!-- Live voice caption strip -->
+        <div class="caption-strip hidden" id="captionStrip">
+          <span class="caption-dot"></span>
+          <span id="captionText">Listening...</span>
+          <button class="caption-stop" id="stopSpeakBtn" title="Stop">Stop</button>
+        </div>
 
-      <!-- RIGHT COLUMN -->
-      <div class="col col-right">
-        <!-- 4. AI Chat -->
-        <section class="panel grow chat-panel" data-panel="chat" id="chatDropZone">
-          <div class="panel-head">
-            <span>💬 AI Chat</span>
-            <div class="thread-bar" id="threadBar"></div>
-            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
-          </div>
-          <div class="sub-head"><span>PRIVATE SESSION</span><span class="mini-pill p-mode" id="chatModePill">● AUTO</span></div>
-          <div id="approvalBanner" class="approval-banner hidden">
-            <div><div class="approval-title">Confirm Action</div><div id="approvalSummary" class="approval-summary"></div></div>
-            <div class="approval-btns"><button id="approveBtn" class="btn-approve">Yes</button><button id="cancelBtn" class="btn-cancel">No</button></div>
-          </div>
-          <div id="messages" class="messages"></div>
-          <div id="dropOverlay" class="drop-overlay hidden">Drop a file or image to analyze</div>
-          <form id="chatForm" class="composer">
-            <button type="button" id="micBtn" class="icon-btn" title="Voice input (Alt+M)">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-                <line x1="12" y1="19" x2="12" y2="23"/>
-              </svg>
+        <!-- Floating Raycast-style bottom prompt bar -->
+        <div class="composer-shell" id="composerShell">
+          <!-- Slash command popover -->
+          <div class="slash-popover hidden" id="slashPopover" role="listbox" aria-label="Slash commands"></div>
+
+          <!-- Drop / attach chips -->
+          <div class="file-chips hidden" id="fileChips"></div>
+
+          <div class="composer" id="composer">
+            <label class="composer-icon" for="fileInput" title="Attach file">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+            </label>
+            <input type="file" id="fileInput" multiple hidden />
+
+            <textarea
+              id="promptInput"
+              rows="1"
+              placeholder="Message GROOT or type / for commands..."
+              aria-label="Message GROOT"
+            ></textarea>
+
+            <button class="composer-icon" id="micBtn" title="Voice input (Alt+M)" aria-label="Voice input">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
             </button>
-            <input id="chatInput" type="text" placeholder="Draft a message or ask GROOT..." autocomplete="off" />
-            <button type="button" id="stopSpeakBtn" class="icon-btn hidden" title="Stop speaking">■</button>
-            <button type="submit" id="sendBtn" class="send-btn">❯</button>
-          </form>
-        </section>
 
-        <!-- 5. System Monitor -->
-        <section class="panel" data-panel="monitor">
-          <div class="panel-head">
-            <span>∿ System Monitor</span>
-            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
+            <button class="send-btn" id="sendBtn" title="Send" aria-label="Send message">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            </button>
           </div>
-          <div class="sub-head"><span><i class="dot-c"></i> CPU &nbsp; <i class="dot-m"></i> Memory</span><span>60 SECONDS</span></div>
-          <div class="spark-wrap">
-            <svg class="spark" viewBox="0 0 240 44" preserveAspectRatio="none">
-              <polyline id="sparkCpu" points="0,36 240,36"/>
-              <polyline id="sparkRam" class="sp-2" points="0,30 240,30"/>
-            </svg>
-          </div>
-          <div class="proc-head"><span>PID / Process</span><span>RAM</span></div>
-          <div class="proc-list" id="procList"></div>
-        </section>
+        </div>
+      </section>
 
-        <!-- 6. Real-time Logs -->
-        <section class="panel logs-panel" data-panel="logs">
-          <div class="panel-head">
-            <span>▤ Real-time Logs</span>
-            <span class="p-ctrl"><i data-act="min">─</i><i data-act="hide">×</i></span>
+      <!-- VIEW 2: GOALS & LIFE -->
+      <section class="view" id="view-goals">
+        <div class="page">
+          <div class="page-head">
+            <h2>Goals &amp; Life</h2>
+            <p class="muted">Focus on outcomes, finances, and habits — stored locally on your machine.</p>
           </div>
-          <div class="logs-list" id="logsList"></div>
-        </section>
-      </div>
+
+          <div class="grid-2">
+            <!-- Goals Tracker -->
+            <div class="card span-2">
+              <div class="card-head">
+                <h3>Goals Tracker</h3>
+                <span class="badge" id="goalCountBadge">0 active</span>
+              </div>
+              <div class="row-form">
+                <input id="goalInput" type="text" placeholder="Add a goal (e.g. Ship v4.0 by Friday)" />
+                <input id="goalDue" type="date" />
+                <button class="btn primary" id="goalAddBtn">Add</button>
+                <button class="btn" id="goalBreakdownBtn">AI Breakdown</button>
+              </div>
+              <div class="list" id="goalList"></div>
+              <pre class="out-box hidden" id="goalAiOut"></pre>
+            </div>
+
+            <!-- Subscriptions Tracker -->
+            <div class="card">
+              <div class="card-head">
+                <h3>Subscriptions</h3>
+                <span class="badge" id="subTotalBadge">$0 / mo</span>
+              </div>
+              <div class="row-form">
+                <input id="subName" type="text" placeholder="Service (e.g. Spotify)" />
+                <input id="subCost" type="number" step="0.01" placeholder="Cost" style="max-width:96px" />
+                <select id="subCycle" style="max-width:104px">
+                  <option value="mo">Monthly</option>
+                  <option value="yr">Yearly</option>
+                </select>
+                <button class="btn" id="subAddBtn">Add</button>
+              </div>
+              <div class="list" id="subList"></div>
+            </div>
+
+            <!-- Budget & Savings Summary -->
+            <div class="card">
+              <div class="card-head">
+                <h3>Budget &amp; Savings</h3>
+                <a class="link-btn" href="/api/expenses/csv" download>Export CSV</a>
+              </div>
+              <div class="stat-row">
+                <div class="stat"><span>Income</span><strong id="budgetIncome">₹0</strong></div>
+                <div class="stat"><span>Expenses</span><strong id="budgetSpent">₹0</strong></div>
+                <div class="stat"><span>Savings</span><strong id="budgetSaved" class="accent">₹0</strong></div>
+              </div>
+              <div class="row-form">
+                <input id="budgetIncomeInput" type="number" placeholder="Monthly income" />
+                <button class="btn" id="budgetSaveBtn">Set</button>
+              </div>
+              <div class="row-form">
+                <input id="expDesc" type="text" placeholder="Expense item" />
+                <input id="expAmt" type="number" placeholder="Amount" style="max-width:104px" />
+                <button class="btn primary" id="expAddBtn">Log</button>
+              </div>
+              <div class="list" id="expList"></div>
+            </div>
+
+            <!-- Decision Journal -->
+            <div class="card">
+              <div class="card-head"><h3>Decision Journal</h3></div>
+              <div class="stack-form">
+                <input id="decTitle" type="text" placeholder="Decision title" />
+                <textarea id="decBody" rows="2" placeholder="Context, options, and expected outcome..."></textarea>
+                <div class="row-actions">
+                  <button class="btn primary" id="decSaveBtn">Record</button>
+                  <button class="btn" id="decAnalyzeBtn">AI Weigh Tradeoffs</button>
+                </div>
+              </div>
+              <div class="list" id="decList"></div>
+              <pre class="out-box hidden" id="decOut"></pre>
+            </div>
+
+            <!-- Freelance CRM -->
+            <div class="card">
+              <div class="card-head">
+                <h3>Freelance CRM</h3>
+                <span class="badge" id="crmTotalBadge">₹0 pipeline</span>
+              </div>
+              <div class="row-form">
+                <input id="crmClient" type="text" placeholder="Client / Lead" />
+                <input id="crmVal" type="number" placeholder="Value" style="max-width:96px" />
+                <select id="crmStage" style="max-width:112px">
+                  <option value="Lead">Lead</option>
+                  <option value="Proposal">Proposal</option>
+                  <option value="Active">Active</option>
+                  <option value="Paid">Paid</option>
+                </select>
+                <button class="btn" id="crmAddBtn">Add</button>
+              </div>
+              <div class="list" id="crmList"></div>
+            </div>
+
+            <!-- Workout Logger -->
+            <div class="card">
+              <div class="card-head"><h3>Workout Logger</h3></div>
+              <div class="row-form">
+                <input id="woName" type="text" placeholder="Exercise (e.g. Bench Press)" />
+                <input id="woSets" type="text" placeholder="3×10" style="max-width:84px" />
+                <input id="woWeight" type="text" placeholder="Weight" style="max-width:84px" />
+                <button class="btn" id="woAddBtn">Log</button>
+              </div>
+              <div class="list" id="woList"></div>
+            </div>
+
+            <!-- Mood Journal -->
+            <div class="card">
+              <div class="card-head"><h3>Mood Journal</h3></div>
+              <div class="mood-bar" id="moodBar">
+                <button class="mood-btn" data-mood="1" title="Low">1</button>
+                <button class="mood-btn" data-mood="2" title="Meh">2</button>
+                <button class="mood-btn active" data-mood="3" title="Steady">3</button>
+                <button class="mood-btn" data-mood="4" title="Good">4</button>
+                <button class="mood-btn" data-mood="5" title="Great">5</button>
+              </div>
+              <div class="row-form">
+                <input id="moodNote" type="text" placeholder="Quick note on how you feel..." />
+                <button class="btn primary" id="moodAddBtn">Save</button>
+              </div>
+              <div class="list" id="moodList"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: STUDY & DEV -->
+      <section class="view" id="view-study">
+        <div class="page">
+          <div class="page-head">
+            <h2>Study &amp; Dev</h2>
+            <p class="muted">Spaced repetition, career prep, developer utilities, and live canvas prototyping.</p>
+          </div>
+
+          <div class="grid-2">
+            <!-- FSRS Flashcards -->
+            <div class="card span-2">
+              <div class="card-head">
+                <h3>FSRS Flashcards</h3>
+                <span class="badge" id="fsrsDueBadge">0 due</span>
+              </div>
+              <div class="row-form">
+                <input id="fcTopic" type="text" placeholder="Generate deck (e.g. HTTP Status Codes, Big-O)" />
+                <button class="btn primary" id="fcGenBtn">Generate</button>
+                <button class="btn" id="fcNextBtn">Review Next</button>
+              </div>
+              <div class="fsrs-stage" id="fsrsStage">
+                <div class="empty-note">Generate cards or click Review Next to start an FSRS session.</div>
+              </div>
+            </div>
+
+            <!-- Resume ATS Scorer -->
+            <div class="card">
+              <div class="card-head"><h3>Resume ATS Scorer</h3></div>
+              <div class="stack-form">
+                <textarea id="atsResume" rows="3" placeholder="Paste resume text..."></textarea>
+                <textarea id="atsJd" rows="2" placeholder="Paste job description..."></textarea>
+                <button class="btn primary" id="atsBtn">Score Match</button>
+              </div>
+              <pre class="out-box hidden" id="atsOut"></pre>
+            </div>
+
+            <!-- Interview Simulator -->
+            <div class="card">
+              <div class="card-head"><h3>Interview Simulator</h3></div>
+              <div class="stack-form">
+                <div class="row-form">
+                  <input id="intRole" type="text" placeholder="Role (e.g. Frontend Engineer)" />
+                  <select id="intLevel" style="max-width:116px">
+                    <option value="Junior">Junior</option>
+                    <option value="Mid" selected>Mid</option>
+                    <option value="Senior">Senior</option>
+                  </select>
+                </div>
+                <textarea id="intAnswer" rows="2" placeholder="Optional: write your answer for feedback..."></textarea>
+                <div class="row-actions">
+                  <button class="btn primary" id="intAskBtn">New Question</button>
+                  <button class="btn" id="intEvalBtn">Evaluate Answer</button>
+                </div>
+              </div>
+              <pre class="out-box hidden" id="intOut"></pre>
+            </div>
+
+            <!-- Regex / Cron / SQL Builder -->
+            <div class="card">
+              <div class="card-head"><h3>Regex / Cron / SQL Builder</h3></div>
+              <div class="row-form">
+                <select id="builderKind" style="max-width:104px">
+                  <option value="regex">Regex</option>
+                  <option value="cron">Cron</option>
+                  <option value="sql">SQL</option>
+                </select>
+                <input id="builderPrompt" type="text" placeholder="Describe pattern or query..." />
+                <button class="btn primary" id="builderBtn">Build</button>
+              </div>
+              <pre class="out-box hidden" id="builderOut"></pre>
+            </div>
+
+            <!-- Git Diff Reviewer -->
+            <div class="card">
+              <div class="card-head"><h3>Git Diff Reviewer</h3></div>
+              <div class="stack-form">
+                <textarea id="diffInput" rows="4" placeholder="Paste git diff or code snippet..."></textarea>
+                <button class="btn primary" id="diffBtn">Review Diff</button>
+              </div>
+              <pre class="out-box hidden" id="diffOut"></pre>
+            </div>
+
+            <!-- API Playground -->
+            <div class="card span-2">
+              <div class="card-head"><h3>API Playground</h3></div>
+              <div class="row-form">
+                <select id="apiMethod" style="max-width:104px">
+                  <option value="GET">GET</option>
+                  <option value="POST">POST</option>
+                  <option value="PUT">PUT</option>
+                  <option value="DELETE">DELETE</option>
+                </select>
+                <input id="apiUrl" type="text" value="/api/health" placeholder="https://... or /api/..." />
+                <button class="btn primary" id="apiSendBtn">Send</button>
+              </div>
+              <textarea id="apiBody" rows="2" placeholder='JSON body (optional), e.g. {"hello":"world"}'></textarea>
+              <pre class="out-box hidden" id="apiOut"></pre>
+            </div>
+
+            <!-- Mini-App Canvas Builder -->
+            <div class="card span-2">
+              <div class="card-head">
+                <h3>Mini-App Canvas Builder</h3>
+                <div class="row-actions">
+                  <button class="btn" id="canvasGenBtn">AI Generate</button>
+                  <button class="btn primary" id="canvasRunBtn">Run Preview</button>
+                </div>
+              </div>
+              <input id="canvasPrompt" type="text" placeholder="Optional AI prompt (e.g. minimalist Pomodoro ring)" style="margin-bottom:8px" />
+              <div class="canvas-split">
+                <textarea id="canvasCode" rows="10" spellcheck="false"><!DOCTYPE html>
+<html>
+<head>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #0f1115; color: #ededef; display: grid; place-items: center; height: 100vh; }
+  .box { text-align: center; padding: 24px 32px; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; }
+  button { margin-top: 12px; background: #22c55e; color: #05110a; border: 0; padding: 8px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <h2 style="margin:0 0 6px">Canvas Ready</h2>
+    <div id="count">Clicks: 0</div>
+    <button onclick="document.getElementById('count').textContent='Clicks: '+(++n)">Tap</button>
+  </div>
+  <script>let n = 0;</script>
+</body>
+</html></textarea>
+                <iframe id="canvasFrame" sandbox="allow-scripts" title="Mini-app live preview"></iframe>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: SECURITY & PC -->
+      <section class="view" id="view-security">
+        <div class="page">
+          <div class="page-head">
+            <h2>Security &amp; PC</h2>
+            <p class="muted">Zero-trust hygiene, secret scanning, LAN inspection, and local Ollama benchmarks.</p>
+          </div>
+
+          <div class="grid-2">
+            <!-- Phishing URL Checker -->
+            <div class="card">
+              <div class="card-head"><h3>Phishing URL Checker</h3></div>
+              <div class="row-form">
+                <input id="phishUrl" type="text" placeholder="https://example.com/login" />
+                <button class="btn primary" id="phishBtn">Check</button>
+              </div>
+              <pre class="out-box hidden" id="phishOut"></pre>
+            </div>
+
+            <!-- Local Vault Secret Scanner -->
+            <div class="card">
+              <div class="card-head"><h3>Local Vault Secret Scanner</h3></div>
+              <div class="stack-form">
+                <textarea id="vaultInput" rows="3" placeholder="Paste text, .env, or code snippet to scan for leaked keys..."></textarea>
+                <button class="btn primary" id="vaultBtn">Scan Locally</button>
+              </div>
+              <pre class="out-box hidden" id="vaultOut"></pre>
+            </div>
+
+            <!-- Smart Downloads Organizer -->
+            <div class="card">
+              <div class="card-head"><h3>Smart Downloads Organizer</h3></div>
+              <p class="muted small">Dry-run first to preview file categories, then confirm before moving anything.</p>
+              <div class="row-actions">
+                <button class="btn" id="dlPreviewBtn">Preview Plan</button>
+                <button class="btn primary" id="dlExecBtn" disabled>Execute Move</button>
+              </div>
+              <pre class="out-box hidden" id="dlOut"></pre>
+            </div>
+
+            <!-- Download Safety Guard -->
+            <div class="card">
+              <div class="card-head"><h3>Download Safety Guard</h3></div>
+              <div class="row-form">
+                <input id="guardInput" type="text" placeholder="Filename or URL (e.g. setup.exe.pdf)" />
+                <button class="btn primary" id="guardBtn">Inspect</button>
+              </div>
+              <pre class="out-box hidden" id="guardOut"></pre>
+            </div>
+
+            <!-- LAN Devices (arp -a) -->
+            <div class="card">
+              <div class="card-head">
+                <h3>LAN Devices (arp -a)</h3>
+                <button class="btn" id="lanScanBtn">Scan</button>
+              </div>
+              <pre class="out-box hidden" id="lanOut"></pre>
+            </div>
+
+            <!-- Ollama Benchmark -->
+            <div class="card">
+              <div class="card-head">
+                <h3>Ollama Benchmark</h3>
+                <button class="btn primary" id="ollamaBenchBtn">Run Benchmark</button>
+              </div>
+              <p class="muted small" id="ollamaStatusLine">Checking local Ollama...</p>
+              <pre class="out-box hidden" id="ollamaOut"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: SETTINGS -->
+      <section class="view" id="view-settings">
+        <div class="page">
+          <div class="page-head">
+            <h2>Settings</h2>
+            <p class="muted">Keep it quiet. Tune appearance, engine, voice, and local keys.</p>
+          </div>
+
+          <div class="settings-list">
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Appearance</div>
+                <div class="setting-desc">Matte Dark, crisp Light, Warm Paper, or follow System.</div>
+              </div>
+              <div class="segmented" id="themeSeg" role="radiogroup" aria-label="Theme">
+                <button data-theme-choice="dark">Dark</button>
+                <button data-theme-choice="light">Light</button>
+                <button data-theme-choice="paper">Paper</button>
+                <button data-theme-choice="system">System</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">AI Mode</div>
+                <div class="setting-desc">AUTO uses cloud with Ollama fallback. OFFLINE stays 100% local.</div>
+              </div>
+              <div class="segmented" id="modeSeg" role="radiogroup" aria-label="AI Mode">
+                <button data-mode="auto">AUTO</button>
+                <button data-mode="offline">OFFLINE</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Voice Engine</div>
+                <div class="setting-desc">Choose browser speech synthesis or Gemini natural TTS.</div>
+              </div>
+              <div class="segmented" id="ttsSeg" role="radiogroup" aria-label="Voice Engine">
+                <button data-tts="browser">Browser</button>
+                <button data-tts="gemini">Gemini</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Voice Picker</div>
+                <div class="setting-desc">Synced directly with <code>/api/settings</code> <code>voiceName</code>.</div>
+              </div>
+              <div class="inline-controls">
+                <select id="voiceSelect"></select>
+                <button class="btn" id="voiceTestBtn">▶ Test</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Custom Wake Phrase</div>
+                <div class="setting-desc">Phrase used when wake-word listening is enabled.</div>
+              </div>
+              <div class="inline-controls">
+                <input id="wakePhraseInput" type="text" placeholder="hey groot" style="max-width:180px" />
+                <button class="btn" id="wakeSaveBtn">Save</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">API Setup</div>
+                <div class="setting-desc" id="keyStatusText">Configure Gemini, Groq, OpenRouter, or OpenAI keys.</div>
+              </div>
+              <button class="btn" id="openApiModalBtn">Configure Keys</button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Classic Hologram HUD</div>
+                <div class="setting-desc">Switch back to the full dashboard &amp; telemetry HUD.</div>
+              </div>
+              <a class="btn" href="/">Open Classic HUD</a>
+            </div>
+
+            <div class="setting-row danger-row">
+              <div>
+                <div class="setting-title">Power Off GROOT</div>
+                <div class="setting-desc">Cleanly stop the local GROOT background server.</div>
+              </div>
+              <button class="btn danger" id="powerOffBtn">⏻ Power Off</button>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
 
-    <!-- Bottom Dock -->
-    <footer class="footer-bar">
-      <div class="foot-left">• LAYOUT SAVED IN BROWSER &nbsp;·&nbsp; <span id="tickStrip">USD/INR -- · BTC --</span></div>
-      <div class="dock">
-        <button class="dock-btn active" data-dock="overview" title="System Overview">⊞</button>
-        <button class="dock-btn active" data-dock="terminal" title="Terminal">&gt;_</button>
-        <button class="dock-btn active" data-dock="chat" title="AI Chat">💬</button>
-        <button class="dock-btn active" data-dock="monitor" title="System Monitor">∿</button>
-        <button class="dock-btn active" data-dock="logs" title="Real-time Logs">▤</button>
-        <button class="dock-btn active" data-dock="code" title="Code Snippet">&lt;/&gt;</button>
-        <button class="dock-btn active" data-dock="shortcuts" title="Shortcuts">⚡</button>
-      </div>
-      <div class="foot-right">• <span id="panelCount">7</span> PANELS OPEN</div>
-    </footer>
+    <!-- Mobile Bottom Tab Bar (< 820px) -->
+    <nav class="mobile-tabs" aria-label="Mobile navigation">
+      <button class="m-tab active" data-view="chat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>Chat</span>
+      </button>
+      <button class="m-tab" data-view="goals">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
+        <span>Goals</span>
+      </button>
+      <button class="m-tab" data-view="study">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+        <span>Study</span>
+      </button>
+      <button class="m-tab" data-view="security">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>Security</span>
+      </button>
+    </nav>
   </div>
 
-  <!-- Settings Gear Drawer (ALL Features & Controls Inside!) -->
-  <aside id="drawer" class="drawer hidden">
-    <div class="drawer-head">
-      <h2>⚙ Settings &amp; All Features</h2>
-      <button id="closeDrawer" class="icon-btn">✕</button>
-    </div>
-    <div class="tabs">
-      <button class="tab active" data-tab="settings">Settings</button>
-      <button class="tab" data-tab="routines">Routines</button>
-      <button class="tab" data-tab="memory">Memory</button>
-      <button class="tab" data-tab="trackers">Trackers</button>
-      <button class="tab" data-tab="tools">Tools</button>
-      <button class="tab" data-tab="log">Logs</button>
-    </div>
-    <div class="drawer-body">
-      <div id="tab-settings" class="tab-pane active">
-        <div class="quick-toggles">
-          <button class="hud-btn" id="offlineToggle">AUTO</button>
-          <button class="hud-btn" id="wakeToggle">Wake: OFF</button>
-          <button class="hud-btn active" id="voiceToggle">Voice: ON</button>
-          <button class="hud-btn" id="ambientBtn">Focus Audio</button>
-          <button class="hud-btn" id="btnCamera">📷 Camera</button>
-          <button class="hud-btn" id="fullscreenBtn">Fullscreen</button>
-        </div>
-        <button id="paletteBtn" class="hud-btn full-w">⌘K Open Command Palette</button>
-        <a class="hud-btn full-w" href="/minimal" style="display:block;text-align:center;text-decoration:none">✨ Switch to Minimal UI (v3.1.0)</a>
-        <a class="hud-btn full-w" href="/handsfree" style="display:block;text-align:center;text-decoration:none">🚗 Hands-Free / Car Mode</a>
-        <button id="openWizardBtn" class="hud-btn full-w">🔑 Open API / Setup Wizard</button>
-
-        <div class="section-title">Voice Assistant Settings</div>
-        <div class="row-2">
-          <label class="field"><span>Voice Engine</span>
-            <select id="setTts">
-              <option value="browser">Neural Browser Voice</option>
-              <option value="gemini">Gemini Natural TTS</option>
-            </select>
-          </label>
-          <label class="field"><span>Voice Profile</span>
-            <select id="setVoiceProfile">
-              <option value="calm">Calm (Smooth)</option>
-              <option value="warm">Warm (Natural)</option>
-              <option value="deep">Deep (Sci-Fi)</option>
-              <option value="cyber">Cyber (Crisp)</option>
-            </select>
-          </label>
-        </div>
-        <label class="field"><span>Choose Specific Voice</span>
-          <div class="inline-form">
-            <select id="setVoiceName"></select>
-            <button type="button" id="testVoiceBtn" class="mini-btn">▶ Test</button>
-          </div>
-        </label>
-
-        <div class="section-title">AI Brain &amp; Profile</div>
-        <div class="row-2">
-          <label class="field"><span>Your Name</span><input id="setUserName" type="text" /></label>
-          <label class="field"><span>City</span><input id="setCity" type="text" /></label>
-        </div>
-        <div class="row-2">
-          <label class="field"><span>Provider</span>
-            <select id="setProvider">
-              <option value="gemini">Google Gemini</option>
-              <option value="groq">Groq</option>
-              <option value="openrouter">OpenRouter</option>
-              <option value="openai">OpenAI</option>
-            </select>
-          </label>
-          <label class="field"><span>Model</span><select id="setModel"></select></label>
-        </div>
-        <div class="row-2">
-          <label class="field"><span>Language</span>
-            <select id="setLang">
-              <option value="en-IN">English (IN)</option><option value="en-US">English (US)</option>
-              <option value="hinglish">Hinglish</option><option value="hi-IN">Hindi</option>
-              <option value="es-ES">Spanish</option><option value="fr-FR">French</option><option value="pt-BR">Portuguese</option>
-            </select>
-          </label>
-          <label class="field"><span>Personality</span>
-            <select id="setPersona">
-              <option value="groot">GROOT</option><option value="focus">Focus</option>
-              <option value="coder">Coder</option><option value="jarvis">Jarvis</option>
-            </select>
-          </label>
-        </div>
-        <div class="row-2">
-          <label class="field"><span>Chime Pack</span>
-            <select id="setChime">
-              <option value="cyber">Cyber</option><option value="soft">Soft</option>
-              <option value="minimal">Minimal</option><option value="jarvis">Jarvis</option>
-            </select>
-          </label>
-          <label class="field"><span>Ollama Model</span><select id="setOllamaModel"></select></label>
-        </div>
-        <label class="field"><span>7 Hologram Themes</span>
-          <div class="theme-swatches">
-            <button data-set-theme="cyan" style="--sw:#06b6d4"></button>
-            <button data-set-theme="groot" style="--sw:#22c55e"></button>
-            <button data-set-theme="violet" style="--sw:#a855f7"></button>
-            <button data-set-theme="red" style="--sw:#ef4444"></button>
-            <button data-set-theme="gold" style="--sw:#f59e0b"></button>
-            <button data-set-theme="rose" style="--sw:#ec4899"></button>
-            <button data-set-theme="ice" style="--sw:#60a5fa"></button>
-          </div>
-        </label>
-        <label class="check-row"><input id="chkProactive" type="checkbox" /> Proactive alerts</label>
-        <label class="check-row"><input id="chkClipboard" type="checkbox" /> Clipboard watch</label>
-        <label class="check-row"><input id="chkAutostart" type="checkbox" /> Auto-start with Windows</label>
-        <div class="settings-status" id="ollamaStatus"></div>
-        <div class="settings-status" id="keyStatus"></div>
-        <div class="row-2">
-          <a class="hud-btn" href="/api/backup" style="text-align:center;text-decoration:none">Export Backup</a>
-          <button id="clearHistoryBtn" class="hud-btn danger">Clear Chat</button>
-        </div>
-        <button id="saveSettingsBtn" class="send-btn full-w">Save Settings</button>
+  <!-- API Setup Modal -->
+  <div class="modal-backdrop hidden" id="apiModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="apiModalTitle">
+      <div class="modal-head">
+        <h3 id="apiModalTitle">API &amp; Profile Setup</h3>
+        <button class="icon-btn" id="closeApiModal" aria-label="Close">✕</button>
       </div>
-      <div id="tab-routines" class="tab-pane"></div>
-      <div id="tab-memory" class="tab-pane"></div>
-      <div id="tab-trackers" class="tab-pane"></div>
-      <div id="tab-tools" class="tab-pane"></div>
-      <div id="tab-log" class="tab-pane"></div>
+      <div class="stack-form">
+        <input id="setupName" type="text" placeholder="Your name (e.g. Boss)" />
+        <input id="setupCity" type="text" placeholder="City (e.g. Delhi)" />
+        <input id="setupGemini" type="password" placeholder="GEMINI_API_KEY (leave blank to keep)" />
+        <input id="setupGroq" type="password" placeholder="GROQ_API_KEY (optional)" />
+        <input id="setupOpenrouter" type="password" placeholder="OPENROUTER_API_KEY (optional)" />
+        <input id="setupOpenai" type="password" placeholder="OPENAI_API_KEY (optional)" />
+        <div class="row-actions" style="justify-content:flex-end">
+          <button class="btn" id="cancelApiModal">Cancel</button>
+          <button class="btn primary" id="saveApiSetupBtn">Save Setup</button>
+        </div>
+      </div>
     </div>
-  </aside>
+  </div>
 
-  <script src="/app.js"></script>
-  <script src="/ui-fx.js"></script>
-  <script src="/v3-studio.js"></script>
-  <script src="/gestures.js"></script>
-  <script src="/avatar-3d.js"></script>
-  <script src="/hud-v2.js"></script>
-  <script src="/hud-v3.js"></script>
+  <!-- Subtle Toast -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/minimal.js"></script>
 </body>
 </html>

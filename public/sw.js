@@ -1,6 +1,6 @@
-// Network-first Service Worker for GROOT v2.0 (v6 Command Center layout)
-const CACHE = "groot-shell-v12";
-const ASSETS = ["/", "/index.html", "/styles.css", "/ui-v3.css", "/hud-v2.css", "/hud-v3.css", "/app.js", "/ui-fx.js", "/v3-studio.js", "/gestures.js", "/avatar-3d.js", "/hud-v2.js", "/hud-v3.js", "/manifest.json", "/groot-holo.jpg", "/groot.ico"];
+// Clean network-first Service Worker for GROOT Minimal UI (v13)
+const CACHE = "groot-shell-v13";
+const ASSETS = ["/", "/minimal.html", "/minimal.css", "/minimal.js", "/handsfree.html", "/manifest.json", "/groot.ico"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", (e) => {

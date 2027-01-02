@@ -1139,8 +1139,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // --- Static Files (+ /minimal & /handsfree routes!) ---
-    const mapped = pathname === "/" ? "index.html" : pathname === "/minimal" ? "minimal.html" : pathname === "/handsfree" ? "handsfree.html" : pathname;
+    // --- Static Files (Minimal UI default + /handsfree voice mode!) ---
+    const mapped = pathname === "/" || pathname === "/minimal" ? "minimal.html" : pathname === "/handsfree" ? "handsfree.html" : pathname;
     let filePath = path.normalize(path.join(PUBLIC_DIR, mapped));
     if (!filePath.startsWith(PUBLIC_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       filePath = path.join(PUBLIC_DIR, "index.html");
@@ -1159,8 +1159,7 @@ server.on("close", () => stopTelegramBridge());
 
 server.listen(PORT, HOST, () => {
   console.log(`\n  GROOT v3.2.0 Personal AI Assistant is online`);
-  console.log(`  Classic HUD: http://${HOST}:${PORT}`);
-  console.log(`  Minimal UI:  http://${HOST}:${PORT}/minimal`);
+  console.log(`  Minimal UI:  http://${HOST}:${PORT}`);
   console.log(`  Hands-Free:  http://${HOST}:${PORT}/handsfree`);
   console.log(`  WS Sync:   ws://${HOST}:${PORT}/ws`);
   console.log(`  Cloud AI:  ${getApiKey() ? "Gemini key configured" : "Not set (use Setup Wizard or Ollama offline)"}`);
