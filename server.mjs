@@ -399,7 +399,7 @@ const server = http.createServer(async (req, res) => {
 
     // --- Health, Metrics, Terminal & Shutdown ---
     if (pathname === "/api/health" && req.method === "GET") {
-      return sendJson(res, 200, { ok: true, name: "GROOT", version: "4.0.0", features: 125, wsClients: getWsClientCount() });
+      return sendJson(res, 200, { ok: true, name: "GROOT", version: "3.1.0", features: 125, wsClients: getWsClientCount() });
     }
     // --- GROOT v4.0 AI & Life Routes ---
     if (pathname === "/api/v4/goals" && req.method === "POST") {
@@ -1030,7 +1030,7 @@ attachWebSocketServer(server);
 server.on("close", () => stopTelegramBridge());
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  GROOT v4.0 Personal AI Assistant is online`);
+  console.log(`\n  GROOT v3.1.0 Personal AI Assistant is online`);
   console.log(`  Classic HUD: http://${HOST}:${PORT}`);
   console.log(`  Minimal UI:  http://${HOST}:${PORT}/minimal`);
   console.log(`  WS Sync:   ws://${HOST}:${PORT}/ws`);

@@ -1,6 +1,6 @@
 {
   "name": "groot-assistant",
-  "version": "1.0.0",
+  "version": "3.1.0",
   "description": "GROOT — personal AI assistant reconstructed from OpenUltron and powered by Google Gemini",
   "type": "module",
   "main": "server.mjs",
