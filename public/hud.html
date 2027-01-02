@@ -1,0 +1,196 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GROOT — Orbital Hologram HUD</title>
+  <link rel="icon" type="image/x-icon" href="/groot.ico" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#00e5ff" />
+  <link rel="stylesheet" href="/hud.css" />
+</head>
+<body data-accent="arc">
+  <!-- Deep Space Starfield + Vignette -->
+  <canvas id="starCanvas"></canvas>
+  <div class="vignette"></div>
+
+  <!-- Toast -->
+  <div id="hudToast" class="toast hidden"></div>
+
+  <!-- Camera Vision Modal -->
+  <div id="camModal" class="modal-back hidden">
+    <div class="modal-box">
+      <div class="pod-head"><span>OPTICAL SENSOR · WEBCAM</span><button id="camClose" class="ico-btn">✕</button></div>
+      <video id="camVideo" autoplay playsinline style="width:100%;border-radius:10px;background:#000;max-height:260px"></video>
+      <input id="camQ" class="inp" type="text" placeholder="Ask about what the camera sees..." />
+      <button id="camSnap" class="btn-primary">Analyze Frame</button>
+    </div>
+  </div>
+
+  <!-- Top Floating Telemetry Bar -->
+  <header class="arc-topbar">
+    <div class="brand">
+      <div class="hex-core"></div>
+      <div>
+        <div class="b-title">GROOT</div>
+        <div class="b-sub">ORBITAL CORE · v3.4</div>
+      </div>
+    </div>
+
+    <div class="top-meters">
+      <div class="meter"><span>CPU</span><strong id="mCpu">--%</strong><div class="mbar"><i id="bCpu"></i></div></div>
+      <div class="meter"><span>RAM</span><strong id="mRam">--%</strong><div class="mbar"><i id="bRam"></i></div></div>
+      <div class="meter"><span>DISK</span><strong id="mDisk">--%</strong><div class="mbar"><i id="bDisk"></i></div></div>
+      <div class="meter"><span>NET</span><strong id="mNet">--ms</strong><div class="mbar"><i id="bNet"></i></div></div>
+      <div class="meter"><span>BAT</span><strong id="mBat">--%</strong><div class="mbar"><i id="bBat"></i></div></div>
+    </div>
+
+    <div class="top-right">
+      <span class="clock-read" id="istClock">00:00:00 IST</span>
+      <div class="mode-pills">
+        <a href="/hud" class="active">HUD</a>
+        <a href="/minimal">Minimal</a>
+        <a href="/handsfree">Voice</a>
+      </div>
+      <div class="accent-dots">
+        <button data-set-acc="arc" style="--c:#00e5ff" title="Arc Blue"></button>
+        <button data-set-acc="gold" style="--c:#ffab00" title="Stark Gold"></button>
+        <button data-set-acc="emerald" style="--c:#10b981" title="Emerald Core"></button>
+        <button data-set-acc="crimson" style="--c:#ff3b5c" title="Crimson Core"></button>
+      </div>
+      <button class="ico-btn" id="panicBtn" title="Privacy Panic (Ctrl+Shift+H)">👁</button>
+      <button class="ico-btn" id="sysDrawerBtn" title="Systems &amp; Settings">⚙</button>
+      <button class="ico-btn power" id="powerBtn" title="Power Off GROOT">⏻</button>
+    </div>
+  </header>
+
+  <!-- Asymmetric Orbital Workspace -->
+  <main class="orbital-grid">
+    <!-- LEFT WING: Comms + Quick Triggers -->
+    <section class="wing wing-left">
+      <div class="pod pod-chat">
+        <div class="pod-head">
+          <span>COMMS · NEURAL LINK</span>
+          <div class="head-actions">
+            <button class="tiny-btn" id="stealthBtn" title="Incognito turn (not saved)">Stealth</button>
+            <button class="tiny-btn" id="modeBtn" title="Toggle AUTO / OFFLINE (Ollama)">AUTO</button>
+          </div>
+        </div>
+        <div id="chatBox" class="chat-box"></div>
+        <div id="captionLine" class="caption-line hidden"></div>
+        <form id="chatForm" class="prompt-row">
+          <button type="button" id="micBtn" class="ico-btn" title="Push-to-Talk (Alt+M)">🎤</button>
+          <input id="chatIn" class="inp" type="text" placeholder="Transmit command or question..." autocomplete="off" />
+          <button type="button" id="stopVoiceBtn" class="ico-btn hidden" title="Stop speaking">■</button>
+          <button type="submit" id="sendBtn" class="btn-primary">➤</button>
+        </form>
+      </div>
+
+      <div class="pod">
+        <div class="pod-head"><span>QUICK PROTOCOLS</span><span class="sub-tag">INSTANT</span></div>
+        <div class="proto-grid">
+          <button class="proto-btn" id="pBrief">☀️ Morning Brief</button>
+          <button class="proto-btn" id="pWrap">🌙 Daily Wrap-Up</button>
+          <button class="proto-btn" id="pScreen">🖥️ Read Screen</button>
+          <button class="proto-btn" id="pCam">📷 Webcam Vision</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- CENTER STAGE: 60FPS Vector Arc-Reactor Hologram Core -->
+    <section class="core-stage" id="coreClick" title="Click Arc-Reactor Core to speak (Alt+M)">
+      <canvas id="reactorCanvas"></canvas>
+      <div class="core-overlay">
+        <div class="core-wordmark">GROOT</div>
+        <div class="core-state" id="coreState">STANDBY</div>
+        <div class="core-meta" id="coreMeta">LOCALHOST · READY</div>
+      </div>
+      <div class="core-ticker" id="marketTicker">USD/INR -- &nbsp;·&nbsp; BTC $-- &nbsp;·&nbsp; WS READY</div>
+    </section>
+
+    <!-- RIGHT WING: Radar + Processes + Terminal + Code Sandbox + Logs -->
+    <section class="wing wing-right">
+      <div class="pod pod-radar">
+        <div class="pod-head"><span>RADAR · ACTIVE PROCESSES</span><span class="sub-tag" id="hostName">HOST</span></div>
+        <div class="radar-split">
+          <canvas id="radarCanvas" width="112" height="112"></canvas>
+          <div id="procList" class="proc-list"></div>
+        </div>
+      </div>
+
+      <div class="pod pod-term">
+        <div class="pod-head"><span>SHELL · DIAGNOSTICS</span><span class="sub-tag">SAFE</span></div>
+        <div id="termOut" class="mono-out">groot@core:~$ help
+Commands: help, status, sysinfo, processes, battery, ip, uptime, date, whoami, clear</div>
+        <form id="termForm" class="term-row">
+          <span>$</span>
+          <input id="termIn" type="text" placeholder="Enter command..." autocomplete="off" />
+        </form>
+      </div>
+
+      <div class="pod pod-code">
+        <div class="pod-head">
+          <span>CODE SANDBOX</span>
+          <div class="head-actions">
+            <button class="tiny-btn" id="runJsBtn">▶ Run</button>
+            <button class="tiny-btn" id="copyJsBtn">Copy</button>
+          </div>
+        </div>
+        <textarea id="jsIn" class="js-area" spellcheck="false">console.log("Arc-Reactor Online!");
+[2, 4, 6, 8].reduce((a, b) => a + b, 0);</textarea>
+        <div id="jsOut" class="js-out">SANDBOX READY</div>
+      </div>
+
+      <div class="pod pod-logs">
+        <div class="pod-head"><span>TELEMETRY LOGS</span><span class="sub-tag">LIVE</span></div>
+        <div id="logBox" class="log-box"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Systems & Settings Slide-Out Drawer -->
+  <aside id="sysDrawer" class="drawer hidden">
+    <div class="pod-head"><span>⚙ SYSTEMS &amp; SETTINGS</span><button id="closeDrawer" class="ico-btn">✕</button></div>
+    <div class="drawer-scroll">
+      <div class="d-sec">Voice Synthesis</div>
+      <label class="fld"><span>Voice Engine</span>
+        <select id="dTts"><option value="browser">Neural Browser Voice</option><option value="gemini">Gemini Natural TTS</option></select>
+      </label>
+      <label class="fld"><span>Specific Voice</span>
+        <div class="inline"><select id="dVoice"></select><button class="tiny-btn" id="dTestVoice">▶ Test</button></div>
+      </label>
+      <label class="fld"><span>Voice Profile</span>
+        <select id="dProfile"><option value="calm">Calm</option><option value="warm">Warm</option><option value="deep">Deep</option><option value="cyber">Cyber</option></select>
+      </label>
+
+      <div class="d-sec">AI Brain</div>
+      <div class="two">
+        <label class="fld"><span>Provider</span>
+          <select id="dProvider"><option value="gemini">Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option></select>
+        </label>
+        <label class="fld"><span>Model</span><select id="dModel"></select></label>
+      </div>
+      <label class="fld"><span>Ollama Offline Model</span><select id="dOllama"></select></label>
+      <button class="btn-primary full" id="dSave">Save Settings</button>
+
+      <div class="d-sec">v3.2 Security &amp; Utilities</div>
+      <div class="inline">
+        <input id="secUrl" class="inp" type="text" placeholder="Check URL for phishing..." />
+        <button class="tiny-btn" id="secUrlBtn">Scan</button>
+      </div>
+      <div id="secOut" class="js-out hidden"></div>
+      <div class="two">
+        <button class="proto-btn" id="dLanBtn">🌐 LAN Devices</button>
+        <button class="proto-btn" id="dDlBtn">🛡 Check Downloads</button>
+      </div>
+      <div class="two">
+        <button class="proto-btn" id="dBackupBtn">💾 Export Backup</button>
+        <button class="proto-btn" id="dClearBtn">🗑 Clear Chat</button>
+      </div>
+      <div id="dStatus" class="status-note">Initializing...</div>
+    </div>
+  </aside>
+
+  <script src="/hud.js"></script>
+</body>
+</html>

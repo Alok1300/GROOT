@@ -1,0 +1,152 @@
+/* GROOT Hologram HUD v3.0 — 60-Feature Upgrade Pack (Cockpit 3D, Light Cone, Scan Beams, Radial Menu, Ticker, World Clocks) */
+
+/* #11 Chamfered modals/drawers */
+.modal-card, .palette-card {
+  clip-path: polygon(0 12px, 12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px));
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
+}
+
+/* #14 Panoramic Cockpit 3D Tilt on outer wings */
+body.cockpit-3d .col-left {
+  transform: perspective(1400px) rotateY(4deg);
+  transform-origin: right center;
+}
+body.cockpit-3d .col-right {
+  transform: perspective(1400px) rotateY(-4deg);
+  transform-origin: left center;
+}
+.col-left, .col-right { transition: transform 0.35s ease, opacity 0.3s ease; }
+
+/* #2 Volumetric Floor Light Cone rising from pedestal */
+.holo-cone {
+  position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%);
+  width: 240px; height: 290px; pointer-events: none; z-index: 1;
+  clip-path: polygon(18% 100%, 82% 100%, 100% 0, 0 0);
+  background: linear-gradient(0deg, rgba(var(--accent-rgb), 0.24) 0%, rgba(var(--accent-rgb), 0.04) 55%, transparent 100%);
+  filter: blur(4px);
+}
+
+/* #5 Orbiting Satellite Dots */
+.holo-orbit {
+  position: absolute; top: 44%; left: 50%; width: 290px; height: 290px;
+  transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; z-index: 2;
+  animation: spinCW 14s linear infinite;
+}
+.holo-orbit i {
+  position: absolute; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 12px var(--accent);
+}
+.holo-orbit i:nth-child(1) { top: 0; left: 50%; transform: translateX(-50%); }
+.holo-orbit i:nth-child(2) { bottom: 0; left: 50%; transform: translateX(-50%); background: #a855f7; box-shadow: 0 0 12px #a855f7; }
+.holo-orbit i:nth-child(3) { left: 0; top: 50%; transform: translateY(-50%); }
+.holo-orbit i:nth-child(4) { right: 0; top: 50%; transform: translateY(-50%); }
+
+/* #6 Speaking Ripple Rings */
+.holo-ripple {
+  position: absolute; top: 44%; left: 50%; width: 140px; height: 140px;
+  border-radius: 50%; border: 1.5px solid rgba(var(--accent-rgb), 0.65);
+  transform: translate(-50%, -50%) scale(0.7); opacity: 0; pointer-events: none; z-index: 1;
+}
+.holo-frame.speaking .holo-ripple {
+  animation: speakRipple 1.4s ease-out infinite;
+}
+.holo-frame.speaking .holo-ripple.r-delay { animation-delay: 0.7s; }
+@keyframes speakRipple {
+  0% { transform: translate(-50%, -50%) scale(0.7); opacity: 0.85; }
+  100% { transform: translate(-50%, -50%) scale(2.4); opacity: 0; }
+}
+
+/* #22 Subtle moving horizontal scan-beam inside every panel */
+.panel::after {
+  content: ""; position: absolute; left: 0; right: 0; height: 1px; top: 0;
+  background: linear-gradient(90deg, transparent, rgba(var(--accent-rgb), 0.35), transparent);
+  animation: panelScan 7s linear infinite; pointer-events: none; opacity: 0.55;
+}
+@keyframes panelScan {
+  0% { top: 0%; opacity: 0; }
+  15% { opacity: 0.55; }
+  85% { opacity: 0.4; }
+  100% { top: 100%; opacity: 0; }
+}
+
+/* #24 Red Alert Strobe Vignette on high load */
+body.sys-critical::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 8;
+  box-shadow: inset 0 0 90px rgba(239, 68, 68, 0.55);
+  animation: critStrobe 1.2s ease-in-out infinite alternate;
+}
+@keyframes critStrobe { from { opacity: 0.25; } to { opacity: 0.85; } }
+
+/* #33 Mini Radar Sweep Widget */
+.radar-mini {
+  width: 34px; height: 34px; border-radius: 50%; position: relative; overflow: hidden;
+  border: 1px solid rgba(var(--accent-rgb), 0.5);
+  background: radial-gradient(circle, rgba(var(--accent-rgb), 0.14), transparent 70%);
+}
+.radar-mini::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(var(--accent-rgb), 0.55), transparent 70deg);
+  animation: spinCW 2.4s linear infinite;
+}
+
+/* #38 Bottom Scrolling Telemetry Ticker */
+.hud-ticker {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 16px; z-index: 20;
+  overflow: hidden; pointer-events: none;
+  background: rgba(2, 6, 15, 0.82); border-top: 1px solid rgba(var(--accent-rgb), 0.22);
+  font-family: ui-monospace, Consolas, monospace; font-size: 0.54rem;
+  letter-spacing: 0.16em; color: rgba(var(--accent-rgb), 0.82); display: flex; align-items: center;
+}
+.hud-ticker-inner {
+  white-space: nowrap; animation: tickerMove 30s linear infinite;
+}
+@keyframes tickerMove {
+  0% { transform: translateX(100vw); }
+  100% { transform: translateX(-100%); }
+}
+.footer-bar { margin-bottom: 14px; }
+
+/* #39 World Clocks Strip */
+.world-clocks {
+  display: inline-flex; gap: 10px; font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.58rem; color: var(--muted); letter-spacing: 0.08em;
+}
+.world-clocks strong { color: var(--accent); font-weight: 600; }
+
+/* #45 Right-Click Radial Pie Menu */
+.radial-menu {
+  position: fixed; z-index: 120; width: 200px; height: 200px;
+  transform: translate(-50%, -50%); pointer-events: none;
+}
+.radial-menu button {
+  position: absolute; width: 52px; height: 52px; border-radius: 50%;
+  pointer-events: auto; cursor: pointer;
+  background: rgba(6, 16, 32, 0.96); border: 1px solid var(--accent);
+  color: var(--text); font-size: 0.58rem; font-weight: 700;
+  box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.4);
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+.radial-menu button:hover { background: var(--accent); color: #020812; transform: scale(1.12); }
+
+/* #56 Idle Screensaver Overlay */
+.idle-saver {
+  position: fixed; inset: 0; z-index: 150;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  background: radial-gradient(circle at 50% 45%, rgba(8, 26, 48, 0.96), #010308);
+  cursor: pointer;
+}
+.idle-clock { font-size: 3.4rem; font-weight: 200; letter-spacing: 0.18em; font-variant-numeric: tabular-nums; }
+
+/* #57 Custom Reticle Cursor inside Neural Interface */
+.holo-frame { cursor: crosshair; }
+
+/* #59 Streak Badge */
+.streak-badge {
+  font-family: ui-monospace, Consolas, monospace; font-size: 0.6rem;
+  padding: 2px 8px; border-radius: 999px;
+  color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.08);
+}
+
+/* #51 Audio Toggle Active */
+.sfx-on { color: var(--accent) !important; border-color: var(--accent) !important; }

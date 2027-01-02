@@ -430,7 +430,7 @@ const server = http.createServer(async (req, res) => {
 
     // --- Health, Metrics, Terminal & Shutdown ---
     if (pathname === "/api/health" && req.method === "GET") {
-      return sendJson(res, 200, { ok: true, name: "GROOT", version: "3.3.0", features: 200, wsClients: getWsClientCount() });
+      return sendJson(res, 200, { ok: true, name: "GROOT", version: "3.4.0", features: 200, wsClients: getWsClientCount() });
     }
     // --- GROOT v3.2.0 Core & DevOps Routes ---
     if (pathname === "/api/v32/queue" && req.method === "POST") {
@@ -1139,8 +1139,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // --- Static Files (Minimal UI default + /handsfree voice mode!) ---
-    const mapped = pathname === "/" || pathname === "/minimal" ? "minimal.html" : pathname === "/handsfree" ? "handsfree.html" : pathname;
+    // --- Static Files (Minimal UI default + /hud Orbital Hologram + /handsfree voice mode!) ---
+    const mapped = pathname === "/" || pathname === "/minimal" ? "minimal.html" : pathname === "/hud" ? "hud.html" : pathname === "/handsfree" ? "handsfree.html" : pathname;
     let filePath = path.normalize(path.join(PUBLIC_DIR, mapped));
     if (!filePath.startsWith(PUBLIC_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       filePath = path.join(PUBLIC_DIR, "index.html");
@@ -1158,7 +1158,8 @@ attachWebSocketServer(server);
 server.on("close", () => stopTelegramBridge());
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  GROOT v3.2.0 Personal AI Assistant is online`);
+  console.log(`\n  GROOT v3.4.0 Personal AI Assistant is online`);
+  console.log(`  Orbital HUD: http://${HOST}:${PORT}/hud`);
   console.log(`  Minimal UI:  http://${HOST}:${PORT}`);
   console.log(`  Hands-Free:  http://${HOST}:${PORT}/handsfree`);
   console.log(`  WS Sync:   ws://${HOST}:${PORT}/ws`);

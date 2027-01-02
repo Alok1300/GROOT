@@ -19,6 +19,7 @@
     <button class="m-pill-btn" id="mpPalBtn" title="Command Palette (Ctrl+K)">⌘K</button>
     <button class="m-pill-btn" id="mpBellBtn" title="Notifications">🔔<span class="m-bell-dot hidden" id="mpBellDot"></span></button>
     <button class="m-pill-btn" id="mpPanicBtn" title="Privacy Panic (Ctrl+Shift+H)">👁</button>
+    <a class="m-pill-btn" href="/hud" title="Open Orbital Hologram HUD" style="text-decoration:none">◎ HUD</a>
     <a class="m-pill-btn" href="/handsfree" title="Hands-Free / Car Mode" style="text-decoration:none">🚗</a>
   `;
   if (topbar && topbar !== document.body) {
