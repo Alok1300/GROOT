@@ -44,6 +44,44 @@ import {
 } from "./lib/integrations.mjs";
 import { getPlaywrightStatus, pilotClickButton, pilotScroll, pilotTypeText } from "./lib/pilot.mjs";
 import { getAdvancedVoiceStatus } from "./lib/voice-advanced.mjs";
+import {
+  addClientProject,
+  addDecision,
+  addGoal,
+  addSubscription,
+  benchmarkOllama,
+  breakdownGoalWithAI,
+  checkUrlSafety,
+  comparePromptAB,
+  executeOrganizeDownloads,
+  getBudgetSummary,
+  getUpcomingSubscriptions,
+  getWorkoutSummary,
+  logMood,
+  logWorkout,
+  previewOrganizeDownloads,
+  savePromptTemplate,
+  scanFolderForSecrets,
+  toggleGoalTask,
+} from "./lib/v4-ai.mjs";
+import {
+  addSrsCard,
+  addToReadingQueue,
+  buildDevPattern,
+  buildMorningRadioScript,
+  evaluateInterviewAnswer,
+  generateInterviewQuestion,
+  generateMiniAppHtml,
+  generateRepoReadme,
+  getDueSrsCards,
+  listLanDevices,
+  reviewLocalGitDiff,
+  reviewSrsCard,
+  runApiPlaygroundRequest,
+  scanRecentDownloads,
+  scoreResumeATS,
+  summarizeReadingQueue,
+} from "./lib/v4-tools.mjs";
 import { buildDailyWrapUp, getMarketTicker, getNetStatus, runSafeJs } from "./lib/v2.mjs";
 import {
   checkForUpdates,
@@ -143,6 +181,19 @@ async function publicState(store) {
     docs: listLocalDocs(),
     skills: SKILLS.map((s) => ({ name: s.name, description: s.description, file: s.file })),
     customPersonas: store.customPersonas || [],
+    goals: store.goals || [],
+    decisions: store.decisions || [],
+    subscriptions: store.subscriptions || [],
+    upcomingSubs: getUpcomingSubscriptions(store, 30),
+    clients: store.clients || [],
+    workouts: store.workouts || [],
+    workoutSummary: getWorkoutSummary(store),
+    moods: store.moods || [],
+    prompts: store.prompts || [],
+    srsCards: store.srsCards || [],
+    dueSrsCards: getDueSrsCards(store),
+    readingQueue: store.readingQueue || [],
+    budget: getBudgetSummary(store, store.settings?.monthlyBudget || 20000),
     usage: getUsageSummary(store),
     pendingPreview: simulateActionPreview(store.pendingAction),
     providers: getConfiguredProviders(),
@@ -348,7 +399,119 @@ const server = http.createServer(async (req, res) => {
 
     // --- Health, Metrics, Terminal & Shutdown ---
     if (pathname === "/api/health" && req.method === "GET") {
-      return sendJson(res, 200, { ok: true, name: "GROOT", version: "3.1.0", features: 45, wsClients: getWsClientCount() });
+      return sendJson(res, 200, { ok: true, name: "GROOT", version: "4.0.0", features: 125, wsClients: getWsClientCount() });
+    }
+    // --- GROOT v4.0 AI & Life Routes ---
+    if (pathname === "/api/v4/goals" && req.method === "POST") {
+      const b = await readBody(req);
+      const s = loadStore();
+      if (b.action === "add") addGoal(s, b.title, b.deadline);
+      else if (b.action === "toggle") toggleGoalTask(s, b.goalId, b.taskId);
+      else if (b.action === "breakdown") await breakdownGoalWithAI(s, b.goalId);
+      else if (b.action === "delete") { s.goals = (s.goals || []).filter((g) => g.id !== b.id); saveStore(s); }
+      return sendJson(res, 200, { ok: true, state: await publicState(loadStore()) });
+    }
+    if (pathname === "/api/v4/decisions" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      addDecision(s, b.title, b.pros, b.cons, b.reviewDate);
+      return sendJson(res, 200, { ok: true, state: await publicState(s) });
+    }
+    if (pathname === "/api/v4/subscriptions" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      if (b.action === "delete") { s.subscriptions = (s.subscriptions || []).filter((x) => x.id !== b.id); saveStore(s); }
+      else addSubscription(s, b.name, b.amount, b.billingCycle, b.nextDate);
+      return sendJson(res, 200, { ok: true, state: await publicState(s) });
+    }
+    if (pathname === "/api/v4/budget" && req.method === "GET") {
+      const limit = Number(url.searchParams.get("limit")) || 20000;
+      return sendJson(res, 200, getBudgetSummary(loadStore(), limit));
+    }
+    if (pathname === "/api/v4/clients" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      addClientProject(s, b.client, b.project, b.amount, b.deadline);
+      return sendJson(res, 200, { ok: true, state: await publicState(s) });
+    }
+    if (pathname === "/api/v4/workouts" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      logWorkout(s, b.exercise, b.sets, b.reps, b.weightKg);
+      return sendJson(res, 200, { ok: true, state: await publicState(s) });
+    }
+    if (pathname === "/api/v4/moods" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      logMood(s, b.mood, b.note);
+      return sendJson(res, 200, { ok: true, state: await publicState(s) });
+    }
+    if (pathname === "/api/v4/prompts" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      if (b.action === "compare") return sendJson(res, 200, await comparePromptAB(b.prompt, s));
+      savePromptTemplate(s, b.title, b.template);
+      return sendJson(res, 200, { ok: true, state: await publicState(s) });
+    }
+    if (pathname === "/api/v4/vault-scan" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, scanFolderForSecrets(b.folderPath || process.cwd()));
+    }
+    if (pathname === "/api/v4/check-url" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, checkUrlSafety(b.url || ""));
+    }
+    if (pathname === "/api/v4/downloads/organize" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, b.execute ? executeOrganizeDownloads() : previewOrganizeDownloads());
+    }
+    if (pathname === "/api/v4/benchmark-ollama" && req.method === "POST") {
+      return sendJson(res, 200, await benchmarkOllama());
+    }
+    // --- GROOT v4.0 DevTools, Study & Security Routes ---
+    if (pathname === "/api/v4/srs" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      if (b.action === "review") reviewSrsCard(s, b.cardId, b.rating);
+      else addSrsCard(s, b.q, b.a, b.deck || "General");
+      return sendJson(res, 200, { ok: true, state: await publicState(s) });
+    }
+    if (pathname === "/api/v4/resume-ats" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await scoreResumeATS(b.resumeText, b.jobDesc, loadStore()));
+    }
+    if (pathname === "/api/v4/interview" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      if (b.action === "evaluate") return sendJson(res, 200, await evaluateInterviewAnswer(b.question, b.answer, s));
+      return sendJson(res, 200, await generateInterviewQuestion(b.role, b.type, s));
+    }
+    if (pathname === "/api/v4/pattern" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await buildDevPattern(b.kind, b.description, loadStore()));
+    }
+    if (pathname === "/api/v4/git-review" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await reviewLocalGitDiff(b.repoPath || process.cwd(), loadStore()));
+    }
+    if (pathname === "/api/v4/api-playground" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await runApiPlaygroundRequest(b.method, b.url, b.headers, b.body));
+    }
+    if (pathname === "/api/v4/downloads/scan" && req.method === "GET") {
+      return sendJson(res, 200, scanRecentDownloads());
+    }
+    if (pathname === "/api/v4/lan-devices" && req.method === "GET") {
+      return sendJson(res, 200, await listLanDevices());
+    }
+    if (pathname === "/api/v4/auto-readme" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await generateRepoReadme(b.folderPath || process.cwd(), loadStore()));
+    }
+    if (pathname === "/api/v4/reading-queue" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      if (b.action === "summarize") return sendJson(res, 200, await summarizeReadingQueue(s));
+      addToReadingQueue(s, b.title, b.url, b.notes);
+      return sendJson(res, 200, { ok: true, state: await publicState(s) });
+    }
+    if (pathname === "/api/v4/morning-radio" && req.method === "GET") {
+      return sendJson(res, 200, await buildMorningRadioScript(loadStore()));
+    }
+    if (pathname === "/api/v4/mini-app" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await generateMiniAppHtml(b.description, loadStore()));
     }
     if (pathname === "/api/integrations" && req.method === "GET") {
       const voiceAdv = await getAdvancedVoiceStatus();
@@ -595,8 +758,10 @@ const server = http.createServer(async (req, res) => {
       try {
         const store = loadStore();
         const out = await handleChatCore(message, store, (chunk) => emit("chunk", { text: chunk }));
-        recordTurn(store, message, out.reply, out.model, out.toolsUsed);
-        emit("done", { ...out, state: await publicState(store) });
+        if (!body.stealth) {
+          recordTurn(store, message, out.reply, out.model, out.toolsUsed);
+        }
+        emit("done", { ...out, stealth: Boolean(body.stealth), state: await publicState(store) });
       } catch (err) {
         emit("error", { error: err.message });
       }
@@ -846,8 +1011,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // --- Static Files ---
-    let filePath = path.normalize(path.join(PUBLIC_DIR, pathname === "/" ? "index.html" : pathname));
+    // --- Static Files (+ clean /minimal route!) ---
+    const mapped = pathname === "/" ? "index.html" : pathname === "/minimal" ? "minimal.html" : pathname;
+    let filePath = path.normalize(path.join(PUBLIC_DIR, mapped));
     if (!filePath.startsWith(PUBLIC_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       filePath = path.join(PUBLIC_DIR, "index.html");
     }
@@ -864,8 +1030,9 @@ attachWebSocketServer(server);
 server.on("close", () => stopTelegramBridge());
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  GROOT v3.1 Personal AI Assistant is online`);
-  console.log(`  Open HUD:  http://${HOST}:${PORT}`);
+  console.log(`\n  GROOT v4.0 Personal AI Assistant is online`);
+  console.log(`  Classic HUD: http://${HOST}:${PORT}`);
+  console.log(`  Minimal UI:  http://${HOST}:${PORT}/minimal`);
   console.log(`  WS Sync:   ws://${HOST}:${PORT}/ws`);
   console.log(`  Cloud AI:  ${getApiKey() ? "Gemini key configured" : "Not set (use Setup Wizard or Ollama offline)"}`);
   console.log(`  Privacy:   Bound to ${HOST} only\n`);
