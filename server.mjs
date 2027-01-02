@@ -82,6 +82,37 @@ import {
   scoreResumeATS,
   summarizeReadingQueue,
 } from "./lib/v4-tools.mjs";
+import {
+  addScheduledJob,
+  addTaskToQueue,
+  chatWithLocalRepo,
+  checkPackageJson,
+  consensusVote,
+  createTimeMachineSnapshot,
+  diffConfigs,
+  findPortProcess,
+  generateDeepResearchReport,
+  generateUnitTests,
+  processTaskQueue,
+  restoreSnapshot,
+  runScheduledJob,
+  switchPowerProfile,
+  tailLogFile,
+} from "./lib/v32-core.mjs";
+import {
+  analyzeSpeakingClarity,
+  archiveStaleItems,
+  autoLinkWiki,
+  buildExamTimetable,
+  buildGroceryList,
+  compareNewsFactCheck,
+  generatePodcastScript,
+  getFinanceDashboard,
+  getP2PLanInfo,
+  getTravelPhrases,
+  getWellbeingReport,
+  parseCsvChartData,
+} from "./lib/v32-life.mjs";
 import { buildDailyWrapUp, getMarketTicker, getNetStatus, runSafeJs } from "./lib/v2.mjs";
 import {
   checkForUpdates,
@@ -399,7 +430,104 @@ const server = http.createServer(async (req, res) => {
 
     // --- Health, Metrics, Terminal & Shutdown ---
     if (pathname === "/api/health" && req.method === "GET") {
-      return sendJson(res, 200, { ok: true, name: "GROOT", version: "3.1.0", features: 125, wsClients: getWsClientCount() });
+      return sendJson(res, 200, { ok: true, name: "GROOT", version: "3.2.0", features: 175, wsClients: getWsClientCount() });
+    }
+    // --- GROOT v3.2.0 Core & DevOps Routes ---
+    if (pathname === "/api/v32/queue" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      if (b.action === "run") return sendJson(res, 200, await processTaskQueue(s));
+      const item = addTaskToQueue(s, b.title, b.prompt);
+      return sendJson(res, 200, { ok: true, item, queue: s.taskQueue });
+    }
+    if (pathname === "/api/v32/schedules" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      if (b.action === "run") return sendJson(res, 200, await runScheduledJob(s, b.jobId));
+      const job = addScheduledJob(s, b.name, b.cadence, b.prompt);
+      return sendJson(res, 200, { ok: true, job, schedules: s.schedules });
+    }
+    if (pathname === "/api/v32/consensus" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await consensusVote(b.question, loadStore()));
+    }
+    if (pathname === "/api/v32/snapshot" && req.method === "POST") {
+      const b = await readBody(req); const s = loadStore();
+      if (b.action === "restore") return sendJson(res, 200, restoreSnapshot(s, b.snapshotId));
+      return sendJson(res, 200, createTimeMachineSnapshot(s, b.label));
+    }
+    if (pathname === "/api/v32/port" && req.method === "GET") {
+      return sendJson(res, 200, await findPortProcess(Number(url.searchParams.get("port")) || 8765));
+    }
+    if (pathname === "/api/v32/diff" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, diffConfigs(b.textA || "", b.textB || ""));
+    }
+    if (pathname === "/api/v32/repo-chat" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await chatWithLocalRepo(b.folderPath || process.cwd(), b.question, loadStore()));
+    }
+    if (pathname === "/api/v32/unit-tests" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await generateUnitTests(b.code, b.language || "javascript", loadStore()));
+    }
+    if (pathname === "/api/v32/tail-log" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, tailLogFile(b.filePath, Number(b.lines) || 40));
+    }
+    if (pathname === "/api/v32/pkg-check" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, checkPackageJson(b.folderPath || process.cwd()));
+    }
+    if (pathname === "/api/v32/research" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await generateDeepResearchReport(b.topic, loadStore()));
+    }
+    if (pathname === "/api/v32/power-profile" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await switchPowerProfile(b.profile || "balanced"));
+    }
+    // --- GROOT v3.2.0 Life, Wiki, Finance & Media Routes ---
+    if (pathname === "/api/v32/wiki" && req.method === "GET") {
+      return sendJson(res, 200, autoLinkWiki(loadStore()));
+    }
+    if (pathname === "/api/v32/archive-stale" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, archiveStaleItems(loadStore(), Number(b.daysOld) || 30));
+    }
+    if (pathname === "/api/v32/csv-chart" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, parseCsvChartData(b.csvText || ""));
+    }
+    if (pathname === "/api/v32/finance" && req.method === "GET") {
+      return sendJson(res, 200, getFinanceDashboard(loadStore(), Number(url.searchParams.get("income")) || 50000));
+    }
+    if (pathname === "/api/v32/exam-plan" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await buildExamTimetable(b.syllabusText, Number(b.daysLeft) || 14, loadStore()));
+    }
+    if (pathname === "/api/v32/speaking-clarity" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, analyzeSpeakingClarity(b.transcript || ""));
+    }
+    if (pathname === "/api/v32/grocery" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await buildGroceryList(b.mealPlanText, loadStore()));
+    }
+    if (pathname === "/api/v32/travel-phrases" && req.method === "GET") {
+      return sendJson(res, 200, getTravelPhrases(url.searchParams.get("destination") || ""));
+    }
+    if (pathname === "/api/v32/podcast" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await generatePodcastScript(b.topic, loadStore()));
+    }
+    if (pathname === "/api/v32/wellbeing" && req.method === "GET") {
+      return sendJson(res, 200, getWellbeingReport(loadStore()));
+    }
+    if (pathname === "/api/v32/p2p-lan" && req.method === "GET") {
+      return sendJson(res, 200, getP2PLanInfo());
+    }
+    if (pathname === "/api/v32/fact-check" && req.method === "POST") {
+      const b = await readBody(req);
+      return sendJson(res, 200, await compareNewsFactCheck(b.headline, loadStore()));
     }
     // --- GROOT v4.0 AI & Life Routes ---
     if (pathname === "/api/v4/goals" && req.method === "POST") {
@@ -1011,8 +1139,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // --- Static Files (+ clean /minimal route!) ---
-    const mapped = pathname === "/" ? "index.html" : pathname === "/minimal" ? "minimal.html" : pathname;
+    // --- Static Files (+ /minimal & /handsfree routes!) ---
+    const mapped = pathname === "/" ? "index.html" : pathname === "/minimal" ? "minimal.html" : pathname === "/handsfree" ? "handsfree.html" : pathname;
     let filePath = path.normalize(path.join(PUBLIC_DIR, mapped));
     if (!filePath.startsWith(PUBLIC_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       filePath = path.join(PUBLIC_DIR, "index.html");
@@ -1030,9 +1158,10 @@ attachWebSocketServer(server);
 server.on("close", () => stopTelegramBridge());
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  GROOT v3.1.0 Personal AI Assistant is online`);
+  console.log(`\n  GROOT v3.2.0 Personal AI Assistant is online`);
   console.log(`  Classic HUD: http://${HOST}:${PORT}`);
   console.log(`  Minimal UI:  http://${HOST}:${PORT}/minimal`);
+  console.log(`  Hands-Free:  http://${HOST}:${PORT}/handsfree`);
   console.log(`  WS Sync:   ws://${HOST}:${PORT}/ws`);
   console.log(`  Cloud AI:  ${getApiKey() ? "Gemini key configured" : "Not set (use Setup Wizard or Ollama offline)"}`);
   console.log(`  Privacy:   Bound to ${HOST} only\n`);

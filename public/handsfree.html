@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GROOT — Hands-Free Mode</title>
+  <link rel="icon" type="image/x-icon" href="/groot.ico" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%; background: #000; color: #fff;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .top {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 16px 22px; font-size: 1rem; color: #a1a1aa;
+    }
+    .top a { color: #22c55e; text-decoration: none; font-weight: 700; }
+    .stage {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 28px; padding: 20px; text-align: center;
+    }
+    .mic-giant {
+      width: 210px; height: 210px; border-radius: 50%; border: 4px solid #22c55e;
+      background: radial-gradient(circle, rgba(34,197,94,0.28), rgba(0,0,0,0.9));
+      color: #fff; font-size: 1.5rem; font-weight: 800; letter-spacing: 0.14em;
+      cursor: pointer; transition: transform 0.15s ease, box-shadow 0.2s ease;
+      box-shadow: 0 0 60px rgba(34,197,94,0.35);
+    }
+    .mic-giant:active { transform: scale(0.95); }
+    .mic-giant.listening { border-color: #ef4444; box-shadow: 0 0 80px rgba(239,68,68,0.65); animation: beat 1s infinite alternate; }
+    .mic-giant.speaking { border-color: #38bdf8; box-shadow: 0 0 80px rgba(56,189,248,0.65); }
+    @keyframes beat { from { transform: scale(1); } to { transform: scale(1.06); } }
+    .reply {
+      font-size: 1.35rem; line-height: 1.45; max-width: 680px; min-height: 60px; color: #f4f4f5;
+    }
+    .quick-row {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; max-width: 680px; padding: 0 18px 22px;
+    }
+    .q-btn {
+      padding: 18px 10px; border-radius: 16px; border: 1px solid #27272a;
+      background: #111113; color: #fff; font-size: 1.05rem; font-weight: 700; cursor: pointer;
+    }
+    .q-btn:active { background: #22c55e; color: #000; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <span>GROOT · HANDS-FREE</span>
+    <a href="/minimal">← Exit to Minimal UI</a>
+  </div>
+  <main class="stage">
+    <button id="micBtn" class="mic-giant">TAP TO<br/>TALK</button>
+    <div id="reply" class="reply">Tap the big circle and speak — I'll listen and answer out loud.</div>
+  </main>
+  <div class="quick-row">
+    <button class="q-btn" data-q="Morning brief">Morning Brief</button>
+    <button class="q-btn" data-q="What time is it?">Time</button>
+    <button class="q-btn" data-q="Battery">Battery</button>
+  </div>
+  <script>
+    const micBtn = document.getElementById("micBtn");
+    const replyEl = document.getElementById("reply");
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let rec = null, settings = {};
+
+    fetch("/api/state").then(r => r.json()).then(s => { settings = s.settings || {}; }).catch(() => {});
+
+    function speak(text) {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(String(text).replace(/[*_`#]/g, " ").slice(0, 500));
+      const voices = window.speechSynthesis.getVoices() || [];
+      const chosen = settings.voiceName ? voices.find(v => v.name === settings.voiceName) : null;
+      if (chosen) u.voice = chosen;
+      u.lang = settings.language || "en-IN";
+      u.onstart = () => { micBtn.classList.add("speaking"); micBtn.innerHTML = "SPEAKING"; };
+      u.onend = () => { micBtn.classList.remove("speaking"); micBtn.innerHTML = "TAP TO<br/>TALK"; };
+      window.speechSynthesis.speak(u);
+    }
+
+    async function ask(text) {
+      replyEl.textContent = "Thinking...";
+      try {
+        const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: text }) });
+        const d = await r.json();
+        replyEl.textContent = d.reply || d.error || "Done.";
+        speak(d.reply || "");
+      } catch (e) { replyEl.textContent = "Offline / Server unreachable."; }
+    }
+
+    micBtn.addEventListener("click", () => {
+      if (!SR) { replyEl.textContent = "Use Chrome or Edge for voice input."; return; }
+      window.speechSynthesis?.cancel();
+      if (rec) { try { rec.stop(); } catch {} rec = null; }
+      rec = new SR();
+      rec.lang = settings.language || "en-IN";
+      rec.onstart = () => { micBtn.classList.add("listening"); micBtn.innerHTML = "LISTENING"; };
+      rec.onresult = (e) => { const t = e.results[0][0].transcript; replyEl.textContent = `"${t}"`; ask(t); };
+      rec.onerror = () => { micBtn.classList.remove("listening"); micBtn.innerHTML = "TAP TO<br/>TALK"; };
+      rec.onend = () => { micBtn.classList.remove("listening"); if (!micBtn.classList.contains("speaking")) micBtn.innerHTML = "TAP TO<br/>TALK"; };
+      rec.start();
+    });
+
+    document.querySelectorAll(".q-btn").forEach(b => b.addEventListener("click", () => ask(b.dataset.q)));
+  </script>
+</body>
+</html>
